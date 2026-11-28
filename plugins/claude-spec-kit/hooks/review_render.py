@@ -6,7 +6,8 @@ script owns the markup, CSS and JS of the page, so every review gets the same
 navigation and comprehension features instead of hand-written HTML that drifts
 between reviews:
 
-  * Verdict first, then an optional Overview (kind, before, why, how, prompt
+  * Verdict first, then an optional Re-review (latest round open, earlier
+    rounds collapsed), then an optional Overview (kind, before, why, how, prompt
     rules), then "Intent & reading order" with one collapsed `<details>` per
     change-map group (risk pill, title, file count, why, files);
   * every file ref is a link into the MR on GitLab (diff anchor when the file
@@ -32,6 +33,11 @@ Shape of `review.json` (FileRef = {"path", "line"?, "old_line"?, "in_diff"}):
               head_sha, review_guide, transcript_saved}
   links:     {project_url, head_sha}            optional; without it no links
   verdict:   {summary, before_merge: [..], decide_now: [..]}
+  rounds:    [{n, base_sha, head_sha, date, threads: [{cite, file: FileRef|null,
+              status: addressed|partly|not_addressed, author_reply|null,
+              new_issues: [..], side_effects: [..]}]}]
+                                                 optional; appended in order,
+                                                 rendered latest first
   overview:  {kind: prompt_bug|new_extraction|po_followup|other, before,
               why: [{source: ticket|comment, date|null, quote}], how,
               prompt_rules?: [{rule, change: added|changed|removed, aims_to}]}
@@ -71,6 +77,11 @@ RISK = {
 SEVERITY_ORDER = ("blocker", "major", "minor", "nit", "praise")
 GAP_LABEL = {"missing": "Stated but missing", "unstated": "Done but unstated"}
 DECISION_LABEL = {"accept": "accepted", "reject": "rejected", "edit": "edited"}
+THREAD_STATUS = {
+    "addressed": ("addressed", "ok"),
+    "partly": ("partly", "warn"),
+    "not_addressed": ("not addressed", "bad"),
+}
 KIND_LABEL = {
     "prompt_bug": "Prompt bug",
     "new_extraction": "New extraction",
@@ -185,6 +196,42 @@ def _verdict(verdict: dict, findings: list) -> str:
         items = verdict.get(key) or []
         if items:
             out.append(f"<h3>{title}</h3>\n<ol class=\"plain\">" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ol>")
+    return "\n".join(out)
+
+
+def _thread(t: dict, links: Optional[dict]) -> str:
+    label, cls = THREAD_STATUS.get(str(t.get("status")), (str(t.get("status") or "unrated"), "info"))
+    out = [f'<li><span class="pill {cls}">{esc(label)}</span> {esc(t.get("cite"))} '
+           f'<span class="fref">{file_link(t.get("file"), links)}</span>']
+    extra = []
+    if t.get("author_reply"):
+        extra.append(f"<li>Author reply: {esc(t.get('author_reply'))}</li>")
+    extra += [f"<li>New issue: {esc(i)}</li>" for i in t.get("new_issues") or []]
+    extra += [f"<li>Side effect: {esc(s)}</li>" for s in t.get("side_effects") or []]
+    if extra:
+        out.append('<ul class="plain">' + "".join(extra) + "</ul>")
+    return "".join(out) + "</li>"
+
+
+def _rounds(rounds: list, links: Optional[dict]) -> str:
+    def threads(r):
+        items = "".join(_thread(t, links) for t in r.get("threads") or [])
+        return f'<ul class="plain">{items}</ul>' if items else '<p class="muted">No threads.</p>'
+
+    def short(sha):
+        return esc(str(sha or "")[:10]) or "?"
+
+    latest, *earlier = list(reversed(rounds))
+    out = [
+        f"<h3>Round {esc(latest.get('n'))}</h3>",
+        f'<p class="muted">{esc(latest.get("date"))} · <code>{short(latest.get("base_sha"))} … {short(latest.get("head_sha"))}</code></p>',
+        threads(latest),
+    ]
+    for r in earlier:
+        out.append(
+            f'<details class="round"><summary>Round {esc(r.get("n"))} · {esc(r.get("date"))}</summary>'
+            f'<div class="fbody">{threads(r)}</div></details>'
+        )
     return "\n".join(out)
 
 
@@ -402,6 +449,7 @@ def _ordered_sections(review: dict, links: Optional[dict]) -> list:
     drafts = _drafts(findings)
     builtins = [
         ("verdict", "Verdict", _verdict(review["verdict"] or {}, findings)),
+        ("rereview", "Re-review", _rounds(review["rounds"], links) if review.get("rounds") else ""),
         ("overview", "Overview", _overview(review["overview"]) if review.get("overview") else ""),
         ("intent", "Intent & reading order", _intent(review["intent"] or {}, review["change_map"] or [], links)),
         ("diagrams", "Diagrams", _diagrams(diagrams) if diagrams else ""),

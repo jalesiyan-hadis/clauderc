@@ -48,6 +48,10 @@ MR: `$ARGUMENTS`
 
 ## Step 2 — Retro dir and worktree
 
+0. **Earlier review?** If any `<retro_root>/<repo>/<iid>-*/review.json` exists
+   (any date), ask: **re-review** (default: check your earlier comments
+   against the author's new changes) or a fresh full review. Re-review → go to
+   **Re-review** below and skip the rest of steps 2–10.
 1. `RETRO = <retro_root>/<repo>/<iid>-<YYYY-MM-DD>/` (`<repo>` = last segment
    of the project path, today's date). Create it. If it already exists from an
    earlier review today, reuse it and say so.
@@ -251,6 +255,9 @@ text fields are plain text, no Markdown):
                 "title", "file": FileRef, "summary", "failure_or_rule", "draft_comment": "",
                 "decision": null, "reason": null,
                 "verified": "reproduced|traced|hypothesis", "group": "shown|also_noticed"}],
+  "rounds": [{"n", "base_sha", "head_sha", "date",
+              "threads": [{"cite", "file": FileRef | null, "status": "addressed|partly|not_addressed",
+                           "author_reply": "..." | null, "new_issues": ["..."], "side_effects": ["..."]}]}],
   "tests": {"findings": ["<finding id>"], "uncovered": ["..."]},
   "not_checked": ["..."],
   "method": "..."
@@ -288,12 +295,15 @@ Rules for filling it:
   loads nothing from the network).
 - `extra_sections` is for MR-specific tables rendered as HTML, e.g. an "ADR
   decisions" table when the diff touches `docs/adr/`. Omit otherwise.
+- `rounds` is written only by a re-review (see **Re-review**); a first review
+  has none. Rounds are appended in order; the page shows the latest first.
 - `verified` and `group` come from step 7; findings without them render as
   shown, unbadged (older files).
 - `method` is one paragraph on what ran and what it cost, including the
   verifier's time and tokens and the disproved findings dropped in step 7.
 
-The page the renderer produces has, in order: header · Verdict · Overview
+The page the renderer produces has, in order: header · Verdict · Re-review
+(latest round open, earlier ones collapsed; only after a re-review) · Overview
 (kind, before, why, how, prompt rules) · Intent & reading order (intent, gaps, one collapsed group per change-map entry) ·
 Diagrams · extra sections · Findings (filter by severity, source and text;
 verified badge, copyable draft comment and decision per finding; also-noticed
@@ -360,7 +370,8 @@ Do all of this without asking.
    - <each question the developer asked during Q&A, one line, with a short answer summary — or "none">
    ```
    `by_source` keys are plain YAML (`code-review:`), never JSON-quoted
-   (`"code-review":`). No other body sections.
+   (`"code-review":`). No other body sections, except one `## Round <n>`
+   section per re-review (see **Re-review**).
 2. **Remove the worktree** and say so:
    `git worktree remove <RETRO>/worktree`, then
    `git branch -D review/mr-<iid>`. Never pass `--force`. If the remove fails
@@ -369,3 +380,49 @@ Do all of this without asking.
 3. Tell the developer the session transcript is copied to
    `<RETRO>/transcript.jsonl` when the session ends (or that it won't be, if
    the marker was skipped).
+
+## Re-review
+
+Runs instead of steps 2–10 when step 2 found an earlier review and the
+developer chose re-review. It checks only the reviewer's comments against what
+changed since the last reviewed head. It doesn't run `/code-review` on the
+whole MR again.
+
+1. **Retro dir and worktree.** `RETRO` = the latest existing
+   `<retro_root>/<repo>/<iid>-*/` dir (keep its name; the round's date goes
+   into `rounds`). Write the session marker as in step 2. Recreate the
+   worktree at the new MR head:
+   `git fetch origin +merge-requests/<iid>/head:review/mr-<iid>`, `git fetch
+   origin <target>`, `git worktree add <RETRO>/worktree review/mr-<iid>`.
+   `OLD` = `mr.head_sha` in `<RETRO>/review.json` (the last reviewed head).
+2. **Threads.** Read the MR's discussions, read-only (GET only, never a
+   write):
+   `glab api projects/:id/merge_requests/<iid>/discussions --paginate`.
+   Keep the non-system threads whose first note is not by the MR author: the
+   note text, its position (`new_path`/`new_line`), whether it is resolved,
+   and the author's replies. If threads can't be read, use the accepted and
+   edited findings in `review.json` as the list (their draft comment is the
+   cite), and add that to `not_checked`.
+3. **Diff only the new changes:** `git diff -M -C OLD...review/mr-<iid>`. If
+   `OLD` is gone (`git cat-file -e OLD` fails, e.g. after a force-push), diff
+   the full `RANGE` instead and say so in `not_checked`.
+4. **Per thread**, decide:
+   - `status`: `addressed` | `partly` | `not_addressed`, judged from the new
+     diff and the author's reply;
+   - `new_issues`: problems the fix itself introduced;
+   - `side_effects`: effects of the fix on other code (callers, other fields
+     or lanes, consumers).
+   Each issue and side effect names a `file:line` at the new head. Verify
+   them with `finding-verifier` exactly as in step 7: drop disproved ones and
+   mark unconfirmed ones "(hypothesis)".
+5. **Append a round** to `review.json` `rounds`: `n` = 2 for the first
+   re-review, then +1; `base_sha` = `OLD`, `head_sha` = the new head, today's
+   date, and the threads. Update `mr.head_sha`, `links.head_sha` and
+   `verdict.summary` (the recommendation for this round). Re-render as in
+   step 9 and open the page.
+6. **Close.** Use Q&A mode as in step 9. Then ask once: "Which of these will
+   you comment on? I'll draft those." Print the drafts in the terminal and
+   never post them. Then run step 11. `retro.md` keeps its frontmatter and
+   sections, updates "What the page didn't explain", and appends
+   `## Round <n>` with one table: cite · status · new issues · side effects.
+   The worktree is removed.
