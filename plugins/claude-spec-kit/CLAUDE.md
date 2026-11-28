@@ -10,8 +10,9 @@ as one plugin inside the `clauderc` monorepo marketplace (at
 `plugins/claude-spec-kit/`); the marketplace listing that points at it is the
 monorepo's `.claude-plugin/marketplace.json`, not one in this directory. It is
 content + small Python scripts — there is
-no application and no pytest suite. "Testing" a change means installing the
-plugin into a scratch project and exercising the workflow.
+no application and no pytest suite (the one `unittest` suite, `hooks/tests/`, covers
+the `review.html` renderer). "Testing" a change means installing the plugin into a
+scratch project and exercising the workflow.
 
 ## Architecture — the artifacts
 
@@ -33,6 +34,8 @@ plugin into a scratch project and exercising the workflow.
 | `hooks/spec_loop_stop.py` | `Stop` — deterministic test gate; blocks stop until green + completion marker. |
 | `hooks/spec_loop_gate.py` | `PreToolUse` — auto-approves only known-safe ops while armed. |
 | `hooks/spec_loop_lint.py` | `PostToolUse(Edit\|Write)` — lint-on-save, **armed-loop-only** (no-op otherwise). |
+| `hooks/review_render.py` | Not a hook: the renderer review-assist calls in step 9. `review.json` (written by the skill) → self-contained `review.html` (verdict, intent + collapsed change-map groups, GitLab links on every `file:line`, sticky nav, findings filter, Mermaid only when a diagram exists). Stdlib-only; exit 2 on a missing required key. |
+| `hooks/tests/test_review_render.py` | `unittest` suite for the renderer, one test per acceptance criterion of the retro spec. Run `python3 -m unittest discover -s hooks/tests` from this dir. |
 | `hooks/review_retro_save.py` | `SessionEnd` — copies the transcript into a review-assist retro dir, **only** when that session left a marker (no-op otherwise). |
 | `spec-workflow.example.json` | Per-project config template users copy. |
 
@@ -69,7 +72,7 @@ capped by `MAX_ITERS` in `spec_loop_stop.py`) · `complete` (model's done-marker
 All git-ignored in the consuming project.
 
 review-assist keeps its state in the user's home, not the project:
-`~/.claude/retro_review/<repo>/<iid>-<date>/` (`review.html`, `retro.md`,
+`~/.claude/retro_review/<repo>/<iid>-<date>/` (`review.json`, `review.html`, `retro.md`,
 `transcript.jsonl`, and the `worktree/` until removed) and the session marker
 `~/.claude/retro_review/.active/<session_id>.json` (deleted by the SessionEnd
 hook).

@@ -164,14 +164,18 @@ authenticated. It:
 4. runs `/code-review` on the range (never with `--comment` or `--fix`) and
    `standards-reviewer` with your coding standard, test rules and review guide,
    in parallel, and checks the intent against what the diff does;
-5. writes `review.html` with the findings, diagrams where they help, a test
-   assessment and a **not checked by AI** list (security, performance, UX and
-   business correctness always appear there);
+5. writes the review as `review.json` and renders it to `review.html`
+   (`hooks/review_render.py`): verdict first, intent and a collapsible reading
+   order, every `file:line` linked into the MR on GitLab, a sticky section nav,
+   findings filterable by severity and source with copyable draft comments,
+   diagrams where they help, a test assessment and a **not checked by AI** list
+   (security, performance, UX and business correctness always appear there);
 6. walks you through each finding (accept / reject / edit). Accepted findings
    become draft comments for you to copy and post yourself.
 
 Every review is logged to `~/.claude/retro_review/<repo>/<iid>-<date>/`:
-`review.html`, a `retro.md` with your decisions and counts per source, and the
+`review.json` and `review.html`, a `retro.md` with your decisions, counts per
+source and the sections the page had, and the
 session transcript (copied by a `SessionEnd` hook that only acts for review
 sessions). At the end it offers to remove the worktree.
 

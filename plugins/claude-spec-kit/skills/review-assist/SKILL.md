@@ -151,46 +151,96 @@ Add a diagram only when it explains something the diff makes hard to see:
 - a changed state machine → state diagram.
 
 None for small or mechanical changes. Use Mermaid. Every node must name a real
-module, table, or state from the diff.
+module, table, or state from the diff. Quote every node label (`id["text"]`):
+unquoted brackets, parentheses or `;` inside a label are a Mermaid syntax
+error and the whole diagram shows as a bomb. Keep labels to a few words; the
+explanation goes in the diagram's `explains` text. The renderer warns on
+stderr about labels it thinks Mermaid cannot parse; fix them before opening
+the page.
 
-## Step 9 — Write `review.html`
+## Step 9 — Write `review.json`, render `review.html`
 
-Write `<RETRO>/review.html`: one self-contained file, inline CSS, readable in
-light and dark mode, Mermaid loaded from
-`https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js` only if a diagram
-exists (the file then needs network to render diagrams). Sections, in order:
+Do not hand-write HTML. Write the structured review to `<RETRO>/review.json`
+and render it:
 
-1. **Header** — MR title and link, author, ticket (or "none found"), source →
-   target, base/head SHAs, review guide used (path, or "none"), transcript
-   saved or not.
-2. **Intent**.
-3. **Intent gaps**.
-4. **Change map + reading order** — the tagged groups from step 4, each with
-   its files.
-5. **Diagrams** (omit the section when there are none).
-6. **Findings** — each with source tag, `file:line`, summary, failure scenario
-   or rule id, and a decision slot.
-7. **Test assessment** — test-rule findings plus behaviours the tests don't
-   cover (from the intent and the change map).
-8. **Not checked by AI** — always: security, runtime performance, UX, business
-   correctness; plus anything a step skipped or couldn't do. Point at the 🔴
-   groups as the human's must-read.
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/hooks/review_render.py" <RETRO>/review.json
+```
 
-Open it (`open <RETRO>/review.html` on macOS, `xdg-open` elsewhere) and give
-the developer the path.
+The renderer owns markup, CSS and JS; it prints the output path and a
+`sections:` line (keep it for step 11). Exit code 2 means a required key is
+missing — fix the JSON, never the HTML. Then open the page (`open
+<RETRO>/review.html` on macOS, `xdg-open` elsewhere) and give the developer
+the path.
+
+`review.json` (`FileRef` = `{"path", "line"?, "old_line"?, "in_diff"}`;
+text fields are plain text, no Markdown):
+
+```
+{
+  "mr": {"title", "web_url", "iid", "author", "ticket" | null, "source", "target",
+         "base_sha", "head_sha", "review_guide" | null, "transcript_saved": bool},
+  "links": {"project_url": "https://<host>/<group>/<project>", "head_sha"},
+  "verdict": {"summary": "2–3 sentences", "before_merge": ["..."], "decide_now": ["..."]},
+  "intent": {"text": "step 3", "gaps": [{"kind": "missing|unstated", "cite": "...", "file": FileRef | null}]},
+  "change_map": [{"group", "risk": "must_read|careful|skim", "why", "files": [FileRef]}],
+  "diagrams": [{"title", "explains", "mermaid"}],
+  "extra_sections": [{"id", "title", "html", "after"?: "<section id>"}],
+  "findings": [{"id", "source": "code-review|standards|intent", "severity": "blocker|major|minor|nit|praise",
+                "title", "file": FileRef, "summary", "failure_or_rule", "draft_comment": "",
+                "decision": null, "reason": null}],
+  "tests": {"findings": ["<finding id>"], "uncovered": ["..."]},
+  "not_checked": ["..."],
+  "method": "..."
+}
+```
+
+Rules for filling it:
+
+- `links.project_url` is the project web URL from step 1 and `head_sha` the
+  MR head from `diff_refs`. With them every `file:line` becomes a link into
+  GitLab: in-diff files anchor the MR diff view, others the blob at `head_sha`.
+- `in_diff` is never guessed: it is true iff the path is in
+  `git diff --name-only <RANGE>`. For a renamed file use the new path and put
+  the old one in the label, e.g. `"path": "src/new.py (renamed from src/old.py)"`.
+- `verdict.summary` first: the recommendation and why, in prose. `before_merge`
+  lists what must change; `decide_now` what is cheap now and expensive later.
+  Both may be empty.
+- `change_map` is step 4, in reading order. `findings` is the ranked list of
+  step 7, with `draft_comment` empty, `decision` and `reason` `null` until step
+  10. `tests.findings` are the ids of the test-rule findings; `tests.uncovered`
+  the behaviours no test covers (from the intent and the change map).
+- `not_checked` always contains security, runtime performance, UX and
+  business correctness, plus everything a step skipped or could not do.
+- `diagrams` holds step 8; leave it empty when there is none (the page then
+  loads nothing from the network).
+- `extra_sections` is for MR-specific tables rendered as HTML, e.g. an "ADR
+  decisions" table when the diff touches `docs/adr/`. Omit otherwise.
+- `method` is one paragraph on what ran and what it cost; optional.
+
+The page the renderer produces has, in order: header · Verdict · Intent &
+reading order (intent, gaps, one collapsed group per change-map entry) ·
+Diagrams · extra sections · Findings (filter by severity, source and text;
+copyable draft comment and decision per finding) · Draft comments (once a
+finding is accepted or edited) · Tests · Not checked by AI · Method. Sections
+without content are left out, together with their link in the sticky nav.
 
 ## Step 10 — Walk through with the developer
 
 Go through the findings in ranked order, one at a time (batch 🟢-level or
 `[judgement]` ones if there are many). For each, the developer chooses:
 
-- **accept** → becomes a **draft comment**: `file:line` plus the comment text,
-  written for a human reviewer to post;
-- **reject** → record a short reason;
-- **edit** → take their wording, then it's a draft comment.
+- **accept** → `decision: "accept"` and a **draft comment** in
+  `draft_comment`: the comment text, written for a human reviewer to post
+  (the page prefixes it with `file:line`);
+- **reject** → `decision: "reject"` and a short `reason`;
+- **edit** → `decision: "edit"` and their wording in `draft_comment`.
 
-Update `review.html` with each decision and a **Draft comments** section, and
-print the draft comments in the terminal for copying. **Never post them.**
+Write each decision into `review.json` and re-run the renderer; the page
+then shows the decision on the finding and collects accepted and edited
+comments under **Draft comments**, each with a Copy button. Never edit
+`review.html` by hand. Also print the draft comments in the terminal for
+copying. **Never post them.**
 
 ## Step 11 — Close
 
@@ -206,6 +256,7 @@ print the draft comments in the terminal for copying. **Never post them.**
    accepted: <n>
    rejected: <n>
    edited: <n>
+   sections: [<the renderer's sections line, e.g. verdict, intent, findings, tests, not_checked>]
    by_source:
      code-review: {total: <n>, accepted: <n>, rejected: <n>, edited: <n>}
      standards: {total: <n>, accepted: <n>, rejected: <n>, edited: <n>}
@@ -217,7 +268,7 @@ print the draft comments in the terminal for copying. **Never post them.**
    answered").
 3. Ask whether to remove the worktree (default **yes**). On yes:
    `git worktree remove <RETRO>/worktree` then `git branch -D review/mr-<iid>`.
-   `review.html` and `retro.md` stay.
+   `review.json`, `review.html` and `retro.md` stay.
 4. Tell the developer the session transcript is copied to
    `<RETRO>/transcript.jsonl` when the session ends (or that it won't be, if
    the marker was skipped).
