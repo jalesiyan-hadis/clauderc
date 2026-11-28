@@ -1,5 +1,5 @@
 """Tests for hooks/review_render.py — one per acceptance criterion of
-`review-assist-report-features.md`, in the order listed there.
+`review-assist-report-features.md` and `review-assist-1-overview.md`.
 
 Run from the plugin dir:
     python3 -m unittest discover -s hooks/tests
@@ -218,6 +218,123 @@ class DiagramLint(unittest.TestCase):
     def test_clean_diagram_has_no_warnings(self):
         d = {"title": "ok", "mermaid": "sequenceDiagram\n  A->>B: x\n  B-->>A: y (z)"}
         self.assertEqual(rr.mermaid_warnings(d), [])
+
+
+OVERVIEW = {
+    "kind": "po_followup",
+    "before": "Seven persons merged into one",
+    "why": [{"source": "comment", "date": "2026-11-18", "quote": "Persons without full name must be omitted"}],
+    "how": "Re-asks the model once, then omits.",
+}
+
+
+def overview_slice(page: str) -> str:
+    return page[page.index('<h2 id="overview">'):page.index('<h2 id="intent">')]
+
+
+def figure_slice(page: str) -> str:
+    return page[page.index("<figure"):page.index("</figure>")]
+
+
+class TableParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.headers, self.rows, self._cell, self._in_tbody = [], [], None, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tbody":
+            self._in_tbody = True
+        elif tag == "tr" and self._in_tbody:
+            self.rows.append([])
+        elif tag in ("th", "td"):
+            self._cell = ""
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell += data
+
+    def handle_endtag(self, tag):
+        if tag == "th":
+            self.headers.append(self._cell)
+            self._cell = None
+        elif tag == "td":
+            self.rows[-1].append(self._cell)
+            self._cell = None
+        elif tag == "tbody":
+            self._in_tbody = False
+
+
+class Overview(unittest.TestCase):
+    def test_overview_section_sits_between_verdict_and_intent(self):
+        page = rr.render(review(overview=OVERVIEW))
+        p = NavParser()
+        p.feed(page)
+        self.assertEqual(p.h2_ids[:3], ["verdict", "overview", "intent"])
+        section = overview_slice(page)
+        for needle in ("PO follow-up", "Seven persons merged into one",
+                       "Persons without full name must be omitted", "2026-11-18",
+                       "Re-asks the model once, then omits."):
+            self.assertIn(needle, section)
+
+    def test_nav_lists_overview_second(self):
+        p = NavParser()
+        p.feed(rr.render(review(overview=OVERVIEW)))
+        self.assertEqual(p.nav_hrefs[:2], ["#verdict", "#overview"])
+
+    def test_sections_start_with_verdict_then_overview(self):
+        self.assertEqual(rr.sections(review(overview=OVERVIEW))[:2], ["verdict", "overview"])
+
+    def test_prompt_rules_render_as_rule_change_aims_to_table(self):
+        rule = {"rule": "Schriftführer is Member only if not a board member under § 26 BGB",
+                "change": "changed", "aims_to": "Stop labelling every Schriftführer as Member"}
+        page = rr.render(review(overview={**OVERVIEW, "prompt_rules": [rule]}))
+        t = TableParser()
+        t.feed(overview_slice(page))
+        self.assertEqual(t.headers, ["Rule", "Change", "Aims to"])
+        self.assertEqual(t.rows, [["Schriftführer is Member only if not a board member under § 26 BGB",
+                                   "changed", "Stop labelling every Schriftführer as Member"]])
+
+    def test_no_overview_means_no_section_or_nav_link(self):
+        page = rr.render(review())
+        self.assertNotIn('id="overview"', page)
+        self.assertNotIn("#overview", page)
+        p = NavParser()
+        p.feed(page)
+        self.assertEqual(p.nav_hrefs, ["#verdict", "#intent", "#findings", "#tests", "#not_checked"])
+
+    def test_empty_why_omits_why_part_keeps_before_and_how(self):
+        section = overview_slice(rr.render(review(overview={**OVERVIEW, "why": []})))
+        self.assertNotIn("<h3>Why</h3>", section)
+        self.assertIn("Seven persons merged into one", section)
+        self.assertIn("Re-asks the model once, then omits.", section)
+
+    def test_unknown_kind_shows_raw_value_escaped(self):
+        section = overview_slice(rr.render(review(overview={**OVERVIEW, "kind": "unknown_value<x>"})))
+        self.assertIn("unknown_value&lt;x&gt;", section)
+        self.assertNotIn("unknown_value<x>", section)
+
+
+class BeforeAfterDiagrams(unittest.TestCase):
+    def test_diagram_with_before_shows_before_then_after_blocks(self):
+        d = {"title": "Highlighting", "explains": "x",
+             "before": 'flowchart LR\n a["old"]', "mermaid": 'flowchart LR\n a["new"]'}
+        fig = figure_slice(rr.render(review(diagrams=[d])))
+        self.assertEqual(fig.count('<pre class="mermaid">'), 2)
+        pos = [fig.index(t) for t in ("Before", "a[&quot;old&quot;]", "After", "a[&quot;new&quot;]")]
+        self.assertEqual(pos, sorted(pos))
+
+    def test_diagram_without_before_renders_single_block_unchanged(self):
+        page = rr.render(review(diagrams=[{"title": "T", "explains": "E", "mermaid": "flowchart LR\n a"}]))
+        self.assertIn('<figure class="diagram"><figcaption><b>T</b> E</figcaption>'
+                      '<div class="mwrap"><pre class="mermaid">flowchart LR\n a</pre></div></figure>', page)
+        self.assertNotIn("mcap", figure_slice(page))
+
+    def test_unquoted_bracket_in_before_label_warns(self):
+        d = {"title": "t", "before": "flowchart TD\n  code{lookup _map[KEY]}",
+             "mermaid": 'flowchart TD\n  a["ok"]'}
+        warnings = rr.mermaid_warnings(d)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("node 'code'", warnings[0])
 
 
 if __name__ == "__main__":
