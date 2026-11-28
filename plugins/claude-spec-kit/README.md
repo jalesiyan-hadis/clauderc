@@ -182,14 +182,17 @@ authenticated. It:
    findings filterable by severity and source with copyable draft comments,
    diagrams where they help (Before/After side by side for changed code), a test assessment and a **not checked by AI** list
    (security, performance, UX and business correctness always appear there);
-6. walks you through each shown finding (accept / reject / edit). Accepted findings
-   become draft comments for you to copy and post yourself.
+6. answers your questions in chat without touching the page, then asks once
+   which findings you'll comment on: those become draft comments for you to
+   copy and post yourself; the other shown findings are recorded as acceptable
+   as is.
 
 Every review is logged to `~/.claude/retro_review/<repo>/<iid>-<date>/`:
-`review.json` and `review.html`, a `retro.md` with your decisions, counts per
-source and the sections the page had, and the
+`review.json` and `review.html`, a `retro.md` (always written, in one fixed
+format: your decisions, counts per source, the sections the page had, and
+"What the page didn't explain", the questions you asked after reading), and the
 session transcript (copied by a `SessionEnd` hook that only acts for review
-sessions). At the end it offers to remove the worktree.
+sessions). At the end it removes the worktree and the review branch on its own.
 
 The `review` config block is optional. Each list you set **replaces** the
 default list. `review_guide` is for review practices that aren't code-shape

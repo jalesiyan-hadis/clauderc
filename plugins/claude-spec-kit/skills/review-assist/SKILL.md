@@ -1,6 +1,6 @@
 ---
 name: review-assist
-description: Prepare a guided review of a GitLab merge request for the developer — intent from the Jira ticket and MR description, a change map with a reading order, /code-review and standards-reviewer findings, intent-vs-implementation gaps, diagrams where they help, and a "not checked by AI" list — as a local HTML file, then walk through each finding with the developer. Never posts anything to GitLab or Jira. Every review is logged under ~/.claude/retro_review/.
+description: Prepare a guided review of a GitLab merge request for the developer — intent from the Jira ticket and MR description, a change map with a reading order, /code-review and standards-reviewer findings, intent-vs-implementation gaps, diagrams where they help, and a "not checked by AI" list — as a local HTML file, answer questions about it, then ask once which findings to draft comments for. Never posts anything to GitLab or Jira. Every review is logged under ~/.claude/retro_review/.
 argument-hint: "<gitlab-mr-url>"
 disable-model-invocation: true
 ---
@@ -223,6 +223,13 @@ missing — fix the JSON, never the HTML. Then open the page (`open
 <RETRO>/review.html` on macOS, `xdg-open` elsewhere) and give the developer
 the path.
 
+**Q&A mode.** Once the page is open, the developer reads it and asks
+questions. Answer them in chat. Do **not** modify `review.json` or
+`review.html` while answering; change them only when the developer explicitly
+asks for a page change (then update the JSON and re-render). Keep each
+question and a one-line summary of your answer for step 11's "What the page
+didn't explain". Move to step 10 when the developer is done reading.
+
 `review.json` (`FileRef` = `{"path", "line"?, "old_line"?, "in_diff"}`;
 text fields are plain text, no Markdown):
 
@@ -294,28 +301,33 @@ findings in one collapsed block) · Draft comments (once a
 finding is accepted or edited) · Tests · Not checked by AI · Method. Sections
 without content are left out, together with their link in the sticky nav.
 
-## Step 10 — Walk through with the developer
+## Step 10 — Pick the findings to comment on
 
-Go through the **shown** findings in ranked order, one at a time; batch
-🟢-level or `[judgement]` ones if there are many. Never walk through the
-also-noticed ones unless the developer asks. For each, the developer chooses:
+Ask **one** question, not one per finding:
 
-- **accept** → `decision: "accept"` and a **draft comment** in
-  `draft_comment`: the comment text, written for a human reviewer to post
-  (the page prefixes it with `file:line`);
-- **reject** → `decision: "reject"` and a short `reason`;
-- **edit** → `decision: "edit"` and their wording in `draft_comment`.
+> Which findings will you comment on? I'll draft those.
 
-Write each decision into `review.json` and re-run the renderer; the page
-then shows the decision on the finding and collects accepted and edited
+- Each finding the developer names → `decision: "accept"` and a **draft
+  comment** in `draft_comment`, written for a human reviewer to post (the page
+  prefixes it with `file:line`). When the developer gives their own wording →
+  `decision: "edit"` with that wording.
+- Every other **shown** finding → `decision: "reject"` with
+  `reason: "acceptable as is"`, unless the developer gives another reason for
+  it. "All acceptable" (or "none") rejects every shown finding that way.
+- Also-noticed findings get no decision.
+
+Write the decisions into `review.json` and re-run the renderer once; the page
+then shows the decision on each finding and collects accepted and edited
 comments under **Draft comments**, each with a Copy button. Never edit
 `review.html` by hand. Also print the draft comments in the terminal for
 copying. **Never post them.**
 
 ## Step 11 — Close
 
-1. Ask once (optional): "What did you have to dig into yourself?"
-2. Write `<RETRO>/retro.md`:
+Do all of this without asking.
+
+1. **Always write `<RETRO>/retro.md`**, even when every finding was acceptable,
+   in exactly this format:
    ```markdown
    ---
    repo: <project path>
@@ -326,19 +338,34 @@ copying. **Never post them.**
    accepted: <n>
    rejected: <n>
    edited: <n>
-   sections: [<the renderer's sections line, e.g. verdict, intent, findings, tests, not_checked>]
+   sections: [<the renderer's sections line, e.g. verdict, overview, intent, findings, tests, not_checked>]
    by_source:
      code-review: {total: <n>, accepted: <n>, rejected: <n>, edited: <n>}
      standards: {total: <n>, accepted: <n>, rejected: <n>, edited: <n>}
      intent: {total: <n>, accepted: <n>, rejected: <n>, edited: <n>}
    ---
+
+   ## Intent
+   <the intent text>
+
+   ## Findings
+   | id | source | severity | title | decision | reason |
+   |---|---|---|---|---|---|
+   | <id> | <source> | <severity> | <title> | <accept/reject/edit, or "none (also noticed)"> | <reason or empty> |
+
+   ## Intent gaps
+   <one line per gap: kind, cite, file:line — or "none">
+
+   ## What the page didn't explain
+   - <each question the developer asked during Q&A, one line, with a short answer summary — or "none">
    ```
-   Body: the intent; each finding with its source, decision and reason; the
-   intent gaps; "What I had to dig into myself" (the answer, or "not
-   answered").
-3. Ask whether to remove the worktree (default **yes**). On yes:
-   `git worktree remove <RETRO>/worktree` then `git branch -D review/mr-<iid>`.
-   `review.json`, `review.html` and `retro.md` stay.
-4. Tell the developer the session transcript is copied to
+   `by_source` keys are plain YAML (`code-review:`), never JSON-quoted
+   (`"code-review":`). No other body sections.
+2. **Remove the worktree** and say so:
+   `git worktree remove <RETRO>/worktree`, then
+   `git branch -D review/mr-<iid>`. Never pass `--force`. If the remove fails
+   (e.g. local changes), report the error and the worktree path, keep the
+   branch, and go on. `review.json`, `review.html` and `retro.md` stay.
+3. Tell the developer the session transcript is copied to
    `<RETRO>/transcript.jsonl` when the session ends (or that it won't be, if
    the marker was skipped).
