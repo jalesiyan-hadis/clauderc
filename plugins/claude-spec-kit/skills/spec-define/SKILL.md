@@ -93,6 +93,8 @@ skipping the playback-confirm gate.
   your setup has them) may be spawned freely when a question needs broad search
   ("where are all call sites of X?") or architecture-weighing (compare 2–3
   approaches) that inline reading would make expensive. State briefly why.
+  Use model `sonnet` for search and `opus` for weighing approaches; name the
+  model in the same line.
 - A heavier general-purpose subagent that can edit/run requires the user's
   approval first. Ask: state the type, the purpose, and why inline / read-only
   subagents won't do.

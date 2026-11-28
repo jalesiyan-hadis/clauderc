@@ -53,8 +53,9 @@ State the list you chose in one line before scanning.
 
 ## Phase 2 — Scan (one read-only agent)
 
-Spawn ONE read-only search agent (an `Explore` agent if your setup has one,
-model `sonnet`), scoped tightly to the hot-spot files and their direct
+Spawn ONE read-only search agent (an `Explore` agent if your setup has one;
+model `sonnet`, or `opus` when the hot spots span several modules or
+packages — say which and why in one line), scoped tightly to the hot-spot files and their direct
 neighbors. Ask it to return candidates with `file:line` refs, not file dumps.
 Its prompt asks it to look for:
 

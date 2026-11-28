@@ -11,7 +11,7 @@ as one plugin inside the `clauderc` monorepo marketplace (at
 monorepo's `.claude-plugin/marketplace.json`, not one in this directory. It is
 content + small Python scripts — there is
 no application and no pytest suite (the one `unittest` suite, `hooks/tests/`, covers
-the `review.html` renderer). "Testing" a change means installing the plugin into a
+the `review.html` renderer, and the `reviewer_model` resolver). "Testing" a change means installing the plugin into a
 scratch project and exercising the workflow.
 
 ## Architecture — the artifacts
@@ -24,8 +24,8 @@ scratch project and exercising the workflow.
 | `skills/spec-implement/SKILL.md` | Gated TDD workflow. Phase 1 is the single human checkpoint; Phases 2-3 run autonomously when the loop is armed. |
 | `skills/spec-architecture/SKILL.md` | User-invoked only (`disable-model-invocation`). Out-of-loop scan → ranked deepening candidates in `<spec_dir>/architecture-<date>.md`. Never edits code; hands off to spec-define as a Refactor. |
 | `skills/review-assist/SKILL.md` | User-invoked only (`disable-model-invocation`). Guided GitLab MR review: checks the MR out in a `git worktree`, runs `/code-review <range>` + `standards-reviewer`, writes `review.html` and `retro.md` under `~/.claude/retro_review/<repo>/<iid>-<date>/`. Never posts to GitLab or Jira; never passes `--comment`/`--fix`. |
-| `agents/spec-reviewer.md` | Read-only conformance reviewer. Sonnet-pinned. Emits `GAP:` lines or `NO ISSUES`. |
-| `agents/standards-reviewer.md` | Read-only standards/smell reviewer, run in parallel with spec-reviewer and by review-assist on an MR range (optional `REVIEW_GUIDE` input, treated as MUST FIX). Sonnet-pinned. Emits `SMELL:` lines or `NO ISSUES`; never blocks Done. |
+| `agents/spec-reviewer.md` | Read-only conformance reviewer. Sonnet by default; callers pass `model` per `reviewer_model`. Emits `GAP:` lines or `NO ISSUES`. |
+| `agents/standards-reviewer.md` | Read-only standards/smell reviewer, run in parallel with spec-reviewer and by review-assist on an MR range (optional `REVIEW_GUIDE` input, treated as MUST FIX). Sonnet by default; callers pass `model` per `reviewer_model`. Emits `SMELL:` lines or `NO ISSUES`; never blocks Done. |
 | `standards/base.md` | Base coding standard: the twelve smells as `### <id> — <Name>` blocks. Repos layer their own `standards_file` over it; `_config.compose_standards()` / `_config.py --standards` does the merge. Keep ids stable — repos reference them. |
 | `standards/testing.md` | The four test rules (`assert-through-seam`, `no-recomputed-expected`, `mock-boundaries-only`, `one-behaviour-per-test`), read with `base.md` as part of the base; applied to test hunks only. Ids must be unique across both files (`_base_rules()` raises on a duplicate). |
 | `hooks/hooks.json` | Wires the 5 hooks via `${CLAUDE_PLUGIN_ROOT}`. |

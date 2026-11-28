@@ -60,6 +60,7 @@ which you confirm or tweak. You can also create it by hand from
   "protected_paths": [".env", "migrations/"],
   "spec_dir": ".claude/spec",
   "standards_file": "CODING_STANDARDS.md",    // for standards-reviewer; auto-detected
+  "reviewer_model": "auto",                    // auto | sonnet | opus — model for the reviewer agents
   "review": {                                  // review-assist only; all keys optional
     "risk_paths": ["**/migrations/**", "**/auth/**"],   // tagged 🔴 must read
     "skim_paths": ["**/*.lock", "**/generated/**"],     // tagged 🟢 skim

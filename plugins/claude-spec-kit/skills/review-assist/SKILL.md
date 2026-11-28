@@ -42,7 +42,7 @@ MR: `$ARGUMENTS`
    as `origin`).
 4. Read the review config:
    `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/_config.py" --review --project .`
-   (`risk_paths`, `skim_paths`, `review_guide`, `review_guide_found`,
+   (`risk_paths`, `skim_paths`, `review_guide`, `review_guide_found`, `reviewer_model`,
    `retro_root`). It works even in a repo the spec-implement loop would
    safe-disarm.
 
@@ -117,6 +117,9 @@ Start both in one message:
   If `review_guide_found` is true, also pass `REVIEW_GUIDE` = the contents of
   `<RETRO>/worktree/<review_guide>`. `/code-review` reads only `CLAUDE.md`, so
   the review guide reaches the review through this agent alone.
+  Model: with `reviewer_model` `sonnet` or `opus`, pass that `model`; with
+  `auto`, pass none (its Sonnet default). `/code-review` is a fork, so it
+  always runs on the session's model; no setting changes that.
 
 While they run, do step 6.
 

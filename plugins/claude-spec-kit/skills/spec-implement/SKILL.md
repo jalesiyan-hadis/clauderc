@@ -29,6 +29,8 @@ and formats commits. The keys you rely on:
 - `standards_file` — the repo's own coding-standards doc (may be null; detected
   if absent). It is layered over the plugin's base standard; you never read it
   directly — see step 16.
+- `reviewer_model` — `auto` (default), `sonnet` or `opus`: the model passed to
+  the reviewer agents in step 16.
 
 If the file is missing, this is first use: run the bundled detector
 (`hooks/_config.py` — `example_config(project_dir)`) to propose a config from the
@@ -36,7 +38,7 @@ project's stack, show it, let the user confirm/tweak the commands, and write
 `.claude/spec-workflow.json`. **Without a runnable `test_fast`, the autonomous
 loop safe-disarms** (it will not gate), so do not skip this. Throughout this
 skill, wherever a command appears as `{test_fast}`, `{test_full}`, or `{lint}`,
-substitute the resolved config value.
+substitute the resolved config value (likewise `{reviewer_model}`).
 
 Derive the commit message format: `{commit_prefix}({ticket}): <desc>` when a
 ticket matches the branch, else `{commit_prefix}: <desc>` (Conventional Commits).
@@ -197,6 +199,17 @@ Enter plan mode (EnterPlanMode) so this phase is read-only and tool-enforced.
 16. Spawn two read-only reviewers **in parallel** (two Agent calls in one
     message). They judge different things, so report their findings side by
     side under separate headings; never merge them into one list.
+    **Model** (`{reviewer_model}`): with `sonnet` or `opus`, pass that `model`
+    on both calls. With `auto`, `standards-reviewer` gets no `model` (its
+    Sonnet default; it applies a checklist), and `spec-reviewer` gets
+    `model: "opus"` when any of these hold, else no `model`:
+    - the diff touches more than 5 non-test files;
+    - the approved plan changes a seam (an interface the tests cross);
+    - the diff touches concurrency, transactions, auth/permissions,
+      migrations, or other security-sensitive code;
+    - an earlier review round in this run already returned a `GAP`.
+    State the choice in one line before spawning (e.g. "spec-reviewer → opus:
+    seam change").
     - **`spec-reviewer`** — conformance. Give it `APPROVED_PLAN` (the approved
       plan), `APPROVED_SCENARIOS` (the approved test scenarios), and `DIFF`
       (the working diff or base ref). It reports ONLY gaps affecting
