@@ -6,14 +6,16 @@ script owns the markup, CSS and JS of the page, so every review gets the same
 navigation and comprehension features instead of hand-written HTML that drifts
 between reviews:
 
-  * Verdict first, then "Intent & reading order" with one collapsed
-    `<details>` per change-map group (risk pill, title, file count, why, files);
+  * Verdict first, then an optional Overview (kind, before, why, how, prompt
+    rules), then "Intent & reading order" with one collapsed `<details>` per
+    change-map group (risk pill, title, file count, why, files);
   * every file ref is a link into the MR on GitLab (diff anchor when the file
     is in the diff, blob at the head SHA otherwise, plain text without links);
   * a sticky section nav with one link per section that exists;
   * findings filterable by severity, source and text, with a counter, an
     "Expand all" button, a copyable draft comment and a decision slot each;
-  * Mermaid diagrams, loading the library only when a diagram exists.
+  * Mermaid diagrams, Before/After side by side when a diagram has `before`,
+    loading the library only when a diagram exists.
 
 Usage:
     python3 review_render.py <RETRO>/review.json [-o <RETRO>/review.html]
@@ -29,9 +31,13 @@ Shape of `review.json` (FileRef = {"path", "line"?, "old_line"?, "in_diff"}):
               head_sha, review_guide, transcript_saved}
   links:     {project_url, head_sha}            optional; without it no links
   verdict:   {summary, before_merge: [..], decide_now: [..]}
+  overview:  {kind: prompt_bug|new_extraction|po_followup|other, before,
+              why: [{source: ticket|comment, date|null, quote}], how,
+              prompt_rules?: [{rule, change: added|changed|removed, aims_to}]}
+                                                 optional
   intent:    {text, gaps: [{kind: missing|unstated, cite, file: FileRef|null}]}
   change_map:[{group, risk: must_read|careful|skim, why, files: [FileRef]}]
-  diagrams:  [{title, explains, mermaid}]       optional
+  diagrams:  [{title, explains, mermaid, before?}] optional
   extra_sections: [{id, title, html, after?}]   optional, pre-rendered HTML
   findings:  [{id, source, severity, title, file: FileRef, summary,
               failure_or_rule, draft_comment, decision, reason}]
@@ -62,6 +68,12 @@ RISK = {
 SEVERITY_ORDER = ("blocker", "major", "minor", "nit", "praise")
 GAP_LABEL = {"missing": "Stated but missing", "unstated": "Done but unstated"}
 DECISION_LABEL = {"accept": "accepted", "reject": "rejected", "edit": "edited"}
+KIND_LABEL = {
+    "prompt_bug": "Prompt bug",
+    "new_extraction": "New extraction",
+    "po_followup": "PO follow-up",
+    "other": "Other",
+}
 _ANNOTATION = re.compile(r"\s*\(.*\)\s*$")
 _ID_UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -173,6 +185,33 @@ def _verdict(verdict: dict, findings: list) -> str:
     return "\n".join(out)
 
 
+def _overview(overview: dict) -> str:
+    kind = overview.get("kind")
+    out = []
+    if kind:
+        out.append(f'<p><span class="pill kind">{esc(KIND_LABEL.get(str(kind), kind))}</span></p>')
+    out.append(f"<h3>Before</h3>\n<p>{esc(overview.get('before'))}</p>")
+    why = overview.get("why") or []
+    if why:
+        out.append('<h3>Why</h3>\n<ul class="plain">')
+        for w in why:
+            tag = " · ".join(esc(x) for x in (w.get("source"), w.get("date")) if x)
+            out.append(f'<li><span class="tag">{tag}</span> <q>{esc(w.get("quote"))}</q></li>')
+        out.append("</ul>")
+    out.append(f"<h3>How</h3>\n<p>{esc(overview.get('how'))}</p>")
+    rules = overview.get("prompt_rules") or []
+    if rules:
+        rows = "".join(
+            f"<tr><td>{esc(r.get('rule'))}</td><td>{esc(r.get('change'))}</td><td>{esc(r.get('aims_to'))}</td></tr>"
+            for r in rules
+        )
+        out.append(
+            '<h3>Prompt rules</h3>\n<div class="twrap"><table><thead><tr><th>Rule</th><th>Change</th>'
+            f"<th>Aims to</th></tr></thead><tbody>{rows}</tbody></table></div>"
+        )
+    return "\n".join(out)
+
+
 def _intent(intent: dict, change_map: list, links: Optional[dict]) -> str:
     out = [f"<p>{esc(intent.get('text'))}</p>"]
     gaps = intent.get("gaps") or []
@@ -203,10 +242,19 @@ def _intent(intent: dict, change_map: list, links: Optional[dict]) -> str:
 
 def _diagrams(diagrams: list) -> str:
     out = []
+    def block(src) -> str:
+        return f'<div class="mwrap"><pre class="mermaid">{esc(src)}</pre></div>'
+
     for d in diagrams:
+        body = block(d.get("mermaid"))
+        if d.get("before"):
+            body = (
+                f'<div class="mcols"><div><div class="mcap">Before</div>{block(d.get("before"))}</div>'
+                f'<div><div class="mcap">After</div>{body}</div></div>'
+            )
         out.append(
             f'<figure class="diagram"><figcaption><b>{esc(d.get("title"))}</b> {esc(d.get("explains"))}</figcaption>'
-            f'<div class="mwrap"><pre class="mermaid">{esc(d.get("mermaid"))}</pre></div></figure>'
+            f"{body}</figure>"
         )
     return "\n".join(out)
 
@@ -341,6 +389,7 @@ def _ordered_sections(review: dict, links: Optional[dict]) -> list:
     drafts = _drafts(findings)
     builtins = [
         ("verdict", "Verdict", _verdict(review["verdict"] or {}, findings)),
+        ("overview", "Overview", _overview(review["overview"]) if review.get("overview") else ""),
         ("intent", "Intent & reading order", _intent(review["intent"] or {}, review["change_map"] or [], links)),
         ("diagrams", "Diagrams", _diagrams(diagrams) if diagrams else ""),
         ("findings", "Findings", _findings(findings, links)),
@@ -380,19 +429,20 @@ def mermaid_warnings(diagram: dict) -> list:
     quoted string. Wrapping the label in quotes (`id["text"]`) fixes it.
     """
     out = []
-    for line in str(diagram.get("mermaid") or "").splitlines():
-        bare = re.sub(r'"[^"]*"', '""', line)
-        for m in _MERMAID_NODE.finditer(bare):
-            rest = bare[m.end():]
-            idx = rest.find(_MERMAID_CLOSE[m.group(1)])
-            inner = rest[:idx] if idx >= 0 else rest
-            if any(c in inner for c in "[]{}();"):
-                node = bare[m.start():m.end() - 1]
-                out.append(
-                    f"diagram {diagram.get('title')!r}: node {node!r} has brackets, parentheses or ';' "
-                    "in an unquoted label; write it as " + node + '["..."]'
-                )
-                break
+    for key, where in (("before", " (before)"), ("mermaid", "")):
+        for line in str(diagram.get(key) or "").splitlines():
+            bare = re.sub(r'"[^"]*"', '""', line)
+            for m in _MERMAID_NODE.finditer(bare):
+                rest = bare[m.end():]
+                idx = rest.find(_MERMAID_CLOSE[m.group(1)])
+                inner = rest[:idx] if idx >= 0 else rest
+                if any(c in inner for c in "[]{}();"):
+                    node = bare[m.start():m.end() - 1]
+                    out.append(
+                        f"diagram {diagram.get('title')!r}{where}: node {node!r} has brackets, parentheses or ';' "
+                        "in an unquoted label; write it as " + node + '["..."]'
+                    )
+                    break
     return out
 
 
@@ -461,6 +511,11 @@ th { color:var(--muted); font-weight:500; font-size:0.85em; text-transform:upper
 .twrap, .mwrap { overflow-x:auto; }
 .diagram { margin:18px 0; background:var(--bg2); border:1px solid var(--line); padding:10px 12px; }
 .diagram figcaption { margin-bottom:8px; }
+.mcols { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.mcols > div { min-width:0; }
+.mcap { color:var(--muted); font-size:0.8em; text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px; }
+@media (max-width:640px) { .mcols { grid-template-columns:1fr; } }
+.kind { color:var(--info); }
 ul.files { columns:2; column-gap:24px; padding-left:18px; font-size:0.9em; }
 @media (max-width:640px) { ul.files { columns:1; } }
 ul.nc li, ul.plain li, ol.plain li { margin-bottom:6px; }
