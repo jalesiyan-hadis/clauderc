@@ -1,0 +1,224 @@
+"""Tests for hooks/review_render.py — one per acceptance criterion of
+`review-assist-report-features.md`, in the order listed there.
+
+Run from the plugin dir:
+    python3 -m unittest discover -s hooks/tests
+"""
+from __future__ import annotations
+
+import io
+import json
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from html.parser import HTMLParser
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+import review_render as rr  # noqa: E402
+
+PROJECT = "https://gitlab.com/g/p"
+HEAD = "b42a189ab013f999c696a3bb6e5e3b278f9f734f"
+REF_PATH = "apps/api/src/khub/routes/reference.py"
+# sha1 hex of REF_PATH, a worked literal (not recomputed in the test).
+REF_SHA1 = "505d25f9d62077ea05e16ade3573d92e44ff4c32"
+
+
+def review(**overrides) -> dict:
+    base = {
+        "mr": {"title": "MR title", "web_url": f"{PROJECT}/-/merge_requests/8", "iid": 8,
+               "author": "wasim", "ticket": "SK-6355", "source": "feat", "target": "develop",
+               "base_sha": "f7508cd", "head_sha": HEAD, "review_guide": None, "transcript_saved": True},
+        "links": {"project_url": PROJECT, "head_sha": HEAD},
+        "verdict": {"summary": "Approve after changes.", "before_merge": ["fix A"], "decide_now": []},
+        "intent": {"text": "Add reference data.", "gaps": []},
+        "change_map": [],
+        "findings": [],
+        "tests": {"findings": [], "uncovered": ["304 ordering"]},
+        "not_checked": ["security"],
+    }
+    base.update(overrides)
+    return base
+
+
+def finding(fid="F1", **kw) -> dict:
+    f = {"id": fid, "source": "code-review", "severity": "major", "title": "Title " + fid,
+         "file": {"path": REF_PATH, "line": 25, "in_diff": True}, "summary": "what",
+         "failure_or_rule": "fails", "draft_comment": "", "decision": None, "reason": None}
+    f.update(kw)
+    return f
+
+
+class NavParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_nav, self.nav_hrefs, self.h2_ids = False, [], []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "nav":
+            self.in_nav = True
+        elif tag == "a" and self.in_nav:
+            self.nav_hrefs.append(a.get("href"))
+        elif tag == "h2" and a.get("id"):
+            self.h2_ids.append(a["id"])
+
+    def handle_endtag(self, tag):
+        if tag == "nav":
+            self.in_nav = False
+
+
+def options_of(page: str, select_id: str) -> list:
+    sel = re.search(rf'<select id="{select_id}">(.*?)</select>', page, re.S).group(1)
+    return re.findall(r'<option value="[^"]*">([^<]*)</option>', sel)
+
+
+class HappyPath(unittest.TestCase):
+    def test_intent_text_then_three_collapsed_groups_in_order(self):
+        groups = [
+            {"group": "Schema", "risk": "must_read", "why": "defines the tables",
+             "files": [{"path": "a.py", "in_diff": True}, {"path": "b.py", "in_diff": True}]},
+            {"group": "Logic", "risk": "careful", "why": "the rules", "files": [{"path": "c.py", "in_diff": True}]},
+            {"group": "Docs", "risk": "skim", "why": "generated", "files": []},
+        ]
+        page = rr.render(review(intent={"text": "The intent sentence.", "gaps": []}, change_map=groups))
+        section = page[page.index('<h2 id="intent">'):page.index('<h2 id="findings">')]
+        pos = [section.index(t) for t in ("The intent sentence.", "Schema", "Logic", "Docs")]
+        self.assertEqual(pos, sorted(pos))
+        self.assertEqual(section.count('<details class="group"'), 3)
+        self.assertNotIn("<details open", section)
+        for label, title, count, why, file in (
+            ("must read", "Schema", "2 files", "defines the tables", "a.py"),
+            ("careful", "Logic", "1 file<", "the rules", "c.py"),
+            ("skim", "Docs", "0 files", "generated", ""),
+        ):
+            group = section[section.index(title) - 200:section.index(title) + 600]
+            for needle in (label, count, why, file):
+                self.assertIn(needle, group)
+
+    def test_in_diff_ref_links_to_mr_diff_line_anchor(self):
+        page = rr.render(review(findings=[finding()]))
+        self.assertIn(
+            f'<a class="ref" href="{PROJECT}/-/merge_requests/8/diffs#{REF_SHA1}_25_25" '
+            f'target="_blank" rel="noopener">{REF_PATH}:25</a>', page)
+
+    def test_out_of_diff_ref_links_to_blob_at_head_sha(self):
+        page = rr.render(review(findings=[finding(file={"path": REF_PATH, "line": 25, "in_diff": False})]))
+        self.assertIn(f'href="{PROJECT}/-/blob/{HEAD}/{REF_PATH}#L25"', page)
+
+    def test_sticky_nav_links_exactly_the_present_sections(self):
+        page = rr.render(review())
+        p = NavParser()
+        p.feed(page)
+        self.assertEqual(p.nav_hrefs, ["#verdict", "#intent", "#findings", "#tests", "#not_checked"])
+        self.assertEqual(["#" + i for i in p.h2_ids], p.nav_hrefs)
+        self.assertRegex(page, r"nav\.toc\s*\{[^}]*position:\s*sticky")
+
+    def test_one_diagram_renders_figure_caption_and_loads_mermaid_once(self):
+        page = rr.render(review(diagrams=[{"title": "Request path", "explains": "why 304 comes last",
+                                           "mermaid": "sequenceDiagram\n  A->>B: x"}]))
+        self.assertIn("<figure", page)
+        self.assertIn("why 304 comes last", page)
+        self.assertIn('<pre class="mermaid">sequenceDiagram\n  A-&gt;&gt;B: x</pre>', page)
+        self.assertIn('href="#diagrams">Diagrams</a>', page)
+        self.assertEqual(page.count('<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js">'), 1)
+
+    def test_findings_carry_data_attributes_and_filter_bar(self):
+        page = rr.render(review(findings=[
+            finding("F1", source="code-review", severity="major"),
+            finding("F2", source="standards", severity="minor"),
+            finding("F3", source="intent", severity="nit"),
+        ]))
+        for fid, sev, src in (("F1", "major", "code-review"), ("F2", "minor", "standards"), ("F3", "nit", "intent")):
+            self.assertIn(f'<details class="finding" id="f-{fid}" data-sev="{sev}" data-source="{src}">', page)
+        self.assertEqual(options_of(page, "sevf"), ["all", "major", "minor", "nit"])
+        self.assertEqual(options_of(page, "srcf"), ["all", "code-review", "standards", "intent"])
+        self.assertIn('<input id="q" type="search"', page)
+        self.assertIn('id="count"', page)
+        self.assertIn("' of ' + items.length + ' shown'", page)
+        self.assertIn('id="expand">Expand all</button>', page)
+
+    def test_draft_comment_in_pre_with_copy_button_targeting_it(self):
+        page = rr.render(review(findings=[finding("F1", draft_comment="Please rename this.")]))
+        self.assertIn('<button type="button" class="copy" data-target="dc-F1">Copy</button>', page)
+        self.assertIn(f'<pre id="dc-F1">{REF_PATH}:25\nPlease rename this.</pre>', page)
+
+
+class EdgeCases(unittest.TestCase):
+    def test_empty_diagrams_means_no_heading_nav_link_or_script(self):
+        page = rr.render(review(diagrams=[]))
+        self.assertNotIn('<h2 id="diagrams">', page)
+        self.assertNotIn('href="#diagrams"', page)
+        self.assertNotIn("mermaid.min.js", page)
+
+    def test_group_with_zero_files_renders_zero_files(self):
+        page = rr.render(review(change_map=[{"group": "Empty", "risk": "skim", "why": "w", "files": []}]))
+        self.assertIn("Empty", page)
+        self.assertIn("0 files", page)
+
+    def test_annotated_path_links_clean_path_and_keeps_annotation_in_label(self):
+        ref = {"path": "src/new.py (renamed from src/old.py)", "line": 3, "in_diff": False}
+        page = rr.render(review(findings=[finding(file=ref)]))
+        self.assertIn(f'href="{PROJECT}/-/blob/{HEAD}/src/new.py#L3"', page)
+        self.assertIn(">src/new.py (renamed from src/old.py):3</a>", page)
+
+    def test_slash_in_finding_id_becomes_dash_and_hash_opens_it(self):
+        page = rr.render(review(findings=[finding("adr/F4")]))
+        self.assertIn('id="f-adr-F4"', page)
+        self.assertIn("location.hash", page)
+        self.assertIn("t.tagName === 'DETAILS') { t.open = true", page)
+
+    def test_dark_mode_tokens_defined_for_both_themes_with_body_background(self):
+        page = rr.render(review())
+        self.assertIn('@media (prefers-color-scheme: dark) { :root:not([data-theme="light"])', page)
+        self.assertIn(':root[data-theme="dark"]', page)
+        self.assertRegex(page, r"body\s*\{[^}]*background:var\(--bg\)")
+
+
+class ErrorHandling(unittest.TestCase):
+    def test_missing_required_key_exits_2_naming_it(self):
+        bad = review()
+        del bad["change_map"]
+        with tempfile.TemporaryDirectory() as d:
+            src = pathlib.Path(d) / "review.json"
+            src.write_text(json.dumps(bad))
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = rr.main([str(src)])
+        self.assertEqual(code, 2)
+        lines = err.getvalue().strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("change_map", lines[0])
+
+    def test_finding_with_empty_path_shows_no_file(self):
+        page = rr.render(review(findings=[finding(file={"path": "", "line": None, "in_diff": False})]))
+        self.assertIn("no file", page)
+        self.assertNotIn('<a class="ref"', page)
+
+    def test_no_links_renders_plain_code_and_notes_it_in_not_checked(self):
+        r = review(findings=[finding()])
+        del r["links"]
+        page = rr.render(r)
+        self.assertIn(f'<code class="ref">{REF_PATH}:25</code>', page)
+        self.assertNotIn('<a class="ref"', page)
+        section = page[page.index('<h2 id="not_checked">'):]
+        self.assertIn("file links disabled: no project URL", section)
+
+
+class DiagramLint(unittest.TestCase):
+    def test_unquoted_bracket_in_label_warns_naming_the_node(self):
+        d = {"title": "rules", "mermaid": "flowchart TD\n  a[ok label] --> code{lookup _map[KEY]}\n  q[\"quoted (fine)\"]"}
+        warnings = rr.mermaid_warnings(d)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("node 'code'", warnings[0])
+
+    def test_clean_diagram_has_no_warnings(self):
+        d = {"title": "ok", "mermaid": "sequenceDiagram\n  A->>B: x\n  B-->>A: y (z)"}
+        self.assertEqual(rr.mermaid_warnings(d), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
