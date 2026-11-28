@@ -21,6 +21,10 @@ layers it over the plugin's base rules, `standards/base.md` + `standards/testing
 `review_config()` resolves the optional `review` block that the review-assist
 skill reads (risk/skim path globs, the review guide, the retro log root).
 
+`reviewer_model` (`auto` | `sonnet` | `opus`) tells the skills which model to pass
+when they spawn the reviewer agents; `auto` lets them escalate per call.
+`reviewer_model()` resolves it (invalid values fall back to `auto`).
+
 If there is NO config file AND no recognized manifest, `resolve()` returns
 ``None`` — the signal for the loop hooks to **safe-disarm** (behave as if the
 plugin were not installed) rather than wedge an unconfigured project.
@@ -55,7 +59,11 @@ _BASE_DEFAULTS = {
     ],
     "protected_paths": [".env", ".env.", "credentials", "service-account"],
     "spec_dir": ".claude/spec",
+    "reviewer_model": "auto",
 }
+
+# Allowed values for `reviewer_model`.
+REVIEWER_MODELS = ("auto", "sonnet", "opus")
 
 # Coding-standards docs, in priority order. CONTRIBUTING.md is last because it
 # is often about PR process rather than code.
@@ -203,6 +211,7 @@ def resolve(proj: pathlib.Path) -> Optional[dict]:
         for k, v in _BASE_DEFAULTS.items():
             merged.setdefault(k, v)
         merged.setdefault("standards_file", _detect_standards_file(proj))
+        merged["reviewer_model"] = reviewer_model(proj)
         return merged
 
     if detected is not None:
@@ -225,6 +234,23 @@ def _standards_file_for(proj: pathlib.Path) -> Optional[str]:
         if "standards_file" in user_cfg:
             return user_cfg["standards_file"]
     return _detect_standards_file(proj)
+
+
+def reviewer_model(proj: pathlib.Path) -> str:
+    """`reviewer_model` from the config file if valid, else `auto`.
+
+    Read directly rather than via resolve(), so review-assist gets it in a
+    project whose loop would safe-disarm.
+    """
+    cfg_path = pathlib.Path(proj) / CONFIG_REL
+    if cfg_path.exists():
+        try:
+            value = json.loads(cfg_path.read_text(encoding="utf-8")).get("reviewer_model")
+        except (OSError, ValueError, AttributeError):
+            value = None
+        if isinstance(value, str) and value.lower() in REVIEWER_MODELS:
+            return value.lower()
+    return "auto"
 
 
 def review_config(proj: pathlib.Path) -> dict:
@@ -251,6 +277,7 @@ def review_config(proj: pathlib.Path) -> dict:
     out["review_guide"] = guide
     out["review_guide_found"] = bool(guide) and (proj / guide).is_file()
     out["retro_root"] = str(pathlib.Path(out["retro_root"]).expanduser())
+    out["reviewer_model"] = reviewer_model(proj)
     return out
 
 

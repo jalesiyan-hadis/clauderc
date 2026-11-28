@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to .claude/spec-workflow.json in your project and edit. All keys are optional; anything omitted is auto-detected from your project's manifest (pyproject.toml / package.json / go.mod / Cargo.toml) or falls back to a built-in default. If no key and no recognized stack supply a runnable test_fast, the autonomous loop safe-disarms. standards_file (the coding-standards doc standards-reviewer applies) is detected from CODING_STANDARDS.md, .claude/docs/coding-standards.md, .claude/docs/coding-standard.md, then CONTRIBUTING.md; null if none exist. It is layered over the plugin's standards/base.md; its frontmatter can set extends (base|none), disable and enforce (base rule ids). The review block is read only by review-assist: a list given here replaces the default list; review_guide is detected from .claude/docs/review-guide.md then REVIEW.md when unset; retro_root defaults to ~/.claude/retro_review.",
+  "_comment": "Copy to .claude/spec-workflow.json in your project and edit. All keys are optional; anything omitted is auto-detected from your project's manifest (pyproject.toml / package.json / go.mod / Cargo.toml) or falls back to a built-in default. If no key and no recognized stack supply a runnable test_fast, the autonomous loop safe-disarms. standards_file (the coding-standards doc standards-reviewer applies) is detected from CODING_STANDARDS.md, .claude/docs/coding-standards.md, .claude/docs/coding-standard.md, then CONTRIBUTING.md; null if none exist. It is layered over the plugin's standards/base.md; its frontmatter can set extends (base|none), disable and enforce (base rule ids). The review block is read only by review-assist: a list given here replaces the default list; review_guide is detected from .claude/docs/review-guide.md then REVIEW.md when unset; retro_root defaults to ~/.claude/retro_review. reviewer_model (auto|sonnet|opus, default auto) is the model the skills pass to the reviewer agents: auto lets them escalate spec-reviewer to opus for large or risky diffs, a fixed value applies to every reviewer call.",
   "test_fast": "poetry run pytest -q -x",
   "test_full": "poetry run pytest --cov",
   "lint": "poetry run pre-commit run --all-files",
@@ -20,6 +20,7 @@
   "protected_paths": [".env", "migrations/", "credentials", "service-account"],
   "spec_dir": ".claude/spec",
   "standards_file": "CODING_STANDARDS.md",
+  "reviewer_model": "auto",
   "review": {
     "risk_paths": ["**/migrations/**", "**/auth/**", "**/permissions/**", "**/billing/**", "infra/**", "**/*secret*"],
     "skim_paths": ["**/*.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/go.sum", "**/generated/**"],
