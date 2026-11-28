@@ -66,19 +66,25 @@ telling you which values to set. Nothing crashes and no placeholder values are u
 
 ## Updating
 
-The plugins are **copied** into a version-keyed plugin cache on install
-(`~/.claude/plugins/cache/clauderc/…`) — they are *not* run live from this checkout. So editing
-files here does **not** change what Claude runs until you update the plugin:
+How updates reach you depends on how you added the marketplace.
+
+**From GitHub** (`/plugin marketplace add jalesiyan-hadis/clauderc`): the plugins are **copied**
+into a version-keyed plugin cache (`~/.claude/plugins/cache/clauderc/…`). To pick up a new release:
 
 ```
-/plugin update clauderc
-/plugin update claude-spec-kit
+/plugin marketplace update clauderc
+/plugin update clauderc@clauderc
+/plugin update claude-spec-kit@clauderc
 ```
 
-Because the cache is keyed by version, the reliable way to force a refresh after changing plugin
-prompts/hooks is to **bump `version`** in the plugin's `.claude-plugin/plugin.json` (keep
-`.claude-plugin/marketplace.json` in sync), commit, then run `/plugin update`. If an update ever
-doesn't take effect, remove and reinstall the plugin. Restart Claude Code to load the new version.
+then restart Claude Code. Because the cache is keyed by version, a change only reaches installed
+users once its **`version` is bumped** in the plugin's `.claude-plugin/plugin.json` (keep
+`.claude-plugin/marketplace.json` in sync) and pushed. If an update ever doesn't take effect,
+remove and reinstall the plugin.
+
+**From a local checkout** (`/plugin marketplace add /path/to/clauderc`): the plugins are **read
+live from the checkout's `plugins/` folder**. Edits take effect at the next session start or after
+`/reload-plugins`; `/plugin update` has nothing to do.
 
 Your `~/.claude/clauderc.private.json` is separate config, not part of the plugin — edits to it
 take effect on the next session start, no plugin update needed.
