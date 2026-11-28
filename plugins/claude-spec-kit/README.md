@@ -26,7 +26,11 @@ loop:
   standard layered with your repo's own rules (see
   [Coding standards](#coding-standards)). Every finding must name what the fix
   removes; base-rule findings are fixed or listed as deferred and never block
-  the loop.
+  the loop. In review-assist it also flags newly added code that duplicates
+  existing code.
+- **`finding-verifier`** — a read-only agent review-assist runs on its
+  candidate findings: it confirms, downgrades or disproves each one by reading
+  beyond the diff, and reproduces cheap ones in a scratch dir.
 - **Optional autonomous loop** — once you approve the plan, hooks drive
   implementation to "green + reviewed + committed" without further prompts.
 
@@ -166,7 +170,11 @@ authenticated. It:
    🟡 careful or 🟢 skim;
 4. runs `/code-review` on the range (never with `--comment` or `--fix`) and
    `standards-reviewer` with your coding standard, test rules and review guide,
-   in parallel, and checks the intent against what the diff does;
+   in parallel, and checks the intent against what the diff does; then
+   `finding-verifier` confirms, downgrades or disproves every candidate
+   finding (disproved ones are dropped), and only verified blocker/major
+   findings, or minors with a concrete failure, are shown; the rest go into
+   one collapsed "Also noticed" block;
 5. writes the review as `review.json` and renders it to `review.html`
    (`hooks/review_render.py`): verdict first, then an overview (the problem
    before, why with dated quotes, how, changed prompt rules), intent and a collapsible reading
@@ -174,7 +182,7 @@ authenticated. It:
    findings filterable by severity and source with copyable draft comments,
    diagrams where they help (Before/After side by side for changed code), a test assessment and a **not checked by AI** list
    (security, performance, UX and business correctness always appear there);
-6. walks you through each finding (accept / reject / edit). Accepted findings
+6. walks you through each shown finding (accept / reject / edit). Accepted findings
    become draft comments for you to copy and post yourself.
 
 Every review is logged to `~/.claude/retro_review/<repo>/<iid>-<date>/`:

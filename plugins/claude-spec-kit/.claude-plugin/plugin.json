@@ -1,7 +1,7 @@
 {
   "name": "claude-spec-kit",
-  "description": "Spec-driven development for Claude Code: an interview-driven spec-define skill, a gated TDD spec-implement skill with an optional autonomous completion loop, an out-of-loop spec-architecture scan, a guided GitLab MR review-assist skill, a read-only spec-reviewer conformance agent, and a read-only standards-reviewer agent.",
-  "version": "0.13.0",
+  "description": "Spec-driven development for Claude Code: an interview-driven spec-define skill, a gated TDD spec-implement skill with an optional autonomous completion loop, an out-of-loop spec-architecture scan, a guided GitLab MR review-assist skill, a read-only spec-reviewer conformance agent, a read-only standards-reviewer agent, and a read-only finding-verifier agent for review-assist.",
+  "version": "0.14.0",
   "author": {
     "name": "Hadis Jalesiyan"
   },
