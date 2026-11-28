@@ -1,6 +1,6 @@
 """Tests for hooks/review_render.py — one per acceptance criterion of
-`review-assist-report-features.md`, `review-assist-1-overview.md` and
-`review-assist-2-verified-findings.md`.
+`review-assist-report-features.md`, `review-assist-1-overview.md`,
+`review-assist-2-verified-findings.md` and `review-assist-4-rereview.md`.
 
 Run from the plugin dir:
     python3 -m unittest discover -s hooks/tests
@@ -404,6 +404,67 @@ class VerifiedFindings(unittest.TestCase):
         page = rr.render(review(findings=[finding(group="something_else")]))
         self.assertIn('id="f-F1"', page)
         self.assertNotIn('class="also"', page)
+
+
+
+X_SHA1 = "693750b1ee9c4c5fe337ab033d873ebe9a0b9162"
+
+
+def round_(n, cite="Move _ordered to a neutral module", **thread) -> dict:
+    t = {"cite": cite, "file": {"path": "src/x.py", "line": 10, "in_diff": True}, "status": "addressed",
+         "author_reply": "Done", "new_issues": [], "side_effects": []}
+    t.update(thread)
+    return {"n": n, "base_sha": "aaa", "head_sha": "bbb", "date": "2026-11-28", "threads": [t]}
+
+
+def rereview_slice(page: str) -> str:
+    start = page.index('<h2 id="rereview">')
+    return page[start:page.index("<h2", start + 1)]
+
+
+class ReReview(unittest.TestCase):
+    def test_rereview_section_follows_verdict_with_round_cite_link_status_reply(self):
+        page = rr.render(review(rounds=[round_(2)]))
+        p = NavParser()
+        p.feed(page)
+        self.assertEqual(p.h2_ids[:2], ["verdict", "rereview"])
+        section = rereview_slice(page)
+        for needle in ("Round 2", "Move _ordered to a neutral module",
+                       f'href="{PROJECT}/-/merge_requests/8/diffs#{X_SHA1}_10_10"',
+                       ">src/x.py:10</a>", ">addressed<", "Done"):
+            self.assertIn(needle, section)
+
+    def test_sections_list_rereview_after_verdict(self):
+        self.assertEqual(rr.sections(review(rounds=[round_(2)]))[:2], ["verdict", "rereview"])
+
+    def test_latest_round_open_first_earlier_rounds_collapsed(self):
+        section = rereview_slice(rr.render(review(rounds=[round_(2), round_(3, cite="Second")])))
+        self.assertLess(section.index("Round 3"), section.index("Round 2"))
+        details = section[section.index('<details class="round">'):]
+        self.assertIn("Round 2", details)
+        self.assertNotIn("Round 3", details)
+        self.assertNotIn("<details open", section)
+        self.assertNotIn("<details", section[:section.index("Round 3")])
+
+    def test_partly_thread_lists_its_new_issue(self):
+        section = rereview_slice(rr.render(review(rounds=[round_(2, status="partly", new_issues=["Now drops the tax ID"])])))
+        self.assertIn(">partly<", section)
+        self.assertIn("Now drops the tax ID", section)
+
+    def test_no_rounds_means_no_rereview_section(self):
+        for r in (review(), review(rounds=[])):
+            page = rr.render(r)
+            self.assertNotIn('id="rereview"', page)
+            self.assertNotIn("#rereview", page)
+
+    def test_thread_without_file_shows_no_file(self):
+        section = rereview_slice(rr.render(review(rounds=[round_(2, file=None)])))
+        self.assertIn("no file", section)
+
+    def test_unknown_thread_status_shows_raw_value_escaped(self):
+        section = rereview_slice(rr.render(review(rounds=[round_(2, status="weird<x>")])))
+        self.assertIn("weird&lt;x&gt;", section)
+        self.assertNotIn("weird<x>", section)
 
 
 if __name__ == "__main__":
