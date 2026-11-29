@@ -194,6 +194,12 @@ format: your decisions, counts per source, the sections the page had, and
 session transcript (copied by a `SessionEnd` hook that only acts for review
 sessions). At the end it removes the worktree and the review branch on its own.
 
+Run it again on the same MR after the author pushed fixes and it offers a
+**re-review**: it reads your discussion threads on the MR (read-only), diffs
+only what changed since the last reviewed head, and reports per thread whether
+it was addressed, partly addressed or not, plus any new issues or side effects
+the fix introduced. Each round is added to the same page and `retro.md`.
+
 The `review` config block is optional. Each list you set **replaces** the
 default list. `review_guide` is for review practices that aren't code-shape
 rules (e.g. "every migration needs a rollback note"); when unset, it is
