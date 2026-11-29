@@ -31,7 +31,7 @@ Shape of `review.json` (FileRef = {"path", "line"?, "old_line"?, "in_diff"}):
               head_sha, review_guide, transcript_saved}
   links:     {project_url, head_sha}            optional; without it no links
   verdict:   {summary, before_merge: [..], decide_now: [..]}
-  overview:  {kind: prompt_bug|new_extraction|po_followup|other, before,
+  overview:  {kind: bug|new_feature|po_followup|other, before,
               why: [{source: ticket|comment, date|null, quote}], how,
               prompt_rules?: [{rule, change: added|changed|removed, aims_to}]}
                                                  optional
@@ -69,8 +69,8 @@ SEVERITY_ORDER = ("blocker", "major", "minor", "nit", "praise")
 GAP_LABEL = {"missing": "Stated but missing", "unstated": "Done but unstated"}
 DECISION_LABEL = {"accept": "accepted", "reject": "rejected", "edit": "edited"}
 KIND_LABEL = {
-    "prompt_bug": "Prompt bug",
-    "new_extraction": "New extraction",
+    "bug": "Bug",
+    "new_feature": "New feature",
     "po_followup": "PO follow-up",
     "other": "Other",
 }

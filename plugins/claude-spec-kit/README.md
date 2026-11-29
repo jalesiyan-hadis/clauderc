@@ -160,8 +160,8 @@ authenticated. It:
    (your current branch is never touched);
 2. takes the intent from the Jira ticket (key found in the MR title or branch,
    read-only via the Atlassian MCP, including its comments) and the MR
-   description, and classifies the change (prompt bug, new extraction, PO
-   follow-up, other);
+   description, and classifies the change (bug, new feature, PO follow-up,
+   other);
 3. builds a change map with a reading order, tagging each group 🔴 must read,
    🟡 careful or 🟢 skim;
 4. runs `/code-review` on the range (never with `--comment` or `--fix`) and
