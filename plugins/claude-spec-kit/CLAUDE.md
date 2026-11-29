@@ -34,7 +34,7 @@ scratch project and exercising the workflow.
 | `hooks/spec_loop_stop.py` | `Stop` — deterministic test gate; blocks stop until green + completion marker. |
 | `hooks/spec_loop_gate.py` | `PreToolUse` — auto-approves only known-safe ops while armed. |
 | `hooks/spec_loop_lint.py` | `PostToolUse(Edit\|Write)` — lint-on-save, **armed-loop-only** (no-op otherwise). |
-| `hooks/review_render.py` | Not a hook: the renderer review-assist calls in step 9. `review.json` (written by the skill) → self-contained `review.html` (verdict, intent + collapsed change-map groups, GitLab links on every `file:line`, sticky nav, findings filter, Mermaid only when a diagram exists). Stdlib-only; exit 2 on a missing required key. |
+| `hooks/review_render.py` | Not a hook: the renderer review-assist calls in step 9. `review.json` (written by the skill) → self-contained `review.html` (verdict, overview, intent + collapsed change-map groups, Before/After diagrams, GitLab links on every `file:line`, sticky nav, findings filter, Mermaid only when a diagram exists). Stdlib-only; exit 2 on a missing required key. |
 | `hooks/tests/test_review_render.py` | `unittest` suite for the renderer, one test per acceptance criterion of the retro spec. Run `python3 -m unittest discover -s hooks/tests` from this dir. |
 | `hooks/review_retro_save.py` | `SessionEnd` — copies the transcript into a review-assist retro dir, **only** when that session left a marker (no-op otherwise). |
 | `spec-workflow.example.json` | Per-project config template users copy. |

@@ -81,11 +81,23 @@ not apply to the review itself.
    `.claude/spec-workflow.json` if set, else `[A-Z]{2,}-\d+`) on the MR title,
    then the source branch.
 2. Found → read the ticket through the Atlassian MCP (read-only: get the
-   issue; never comment, edit, or transition). Not found, or the MCP is
-   unavailable → say so and use the MR description only.
-3. Write **2–3 sentences of intent**: what the change is meant to achieve and
-   for whom, from the ticket and the description. Keep the ticket lines you
-   relied on; step 6 points at them.
+   issue; never comment, edit, or transition): summary, description **and its
+   comments, oldest first**, with each comment's date. Not found, or the MCP
+   is unavailable → say so and use the MR description only. Comments not
+   reachable → say so and add "Jira comments not read" to `not_checked`.
+3. **Classify** the change (your judgement from the ticket, its comments and
+   the MR; no config):
+   - `bug` — a fix for wrong behaviour (e.g. an extraction bug caused by a
+     prompt rule);
+   - `new_feature` — the first MR for new functionality (not necessarily a
+     new extraction: also a new field, document, option or capability);
+   - `po_followup` — a later MR on the same ticket answering PO comments;
+   - `other` — anything else.
+4. Write **2–3 sentences of intent**: high-level and easy to understand for
+   someone who hasn't read the ticket — what the change is meant to achieve
+   and for whom. The detail (before, why, how) goes into the Overview
+   (step 9). Keep the ticket and comment lines you relied on; steps 6 and 9
+   point at them.
 
 ## Step 4 — Change map and reading order
 
@@ -131,8 +143,9 @@ Compare the intent (step 3) with the change map (step 4):
   doesn't do it.
 - **Done but unstated** — the diff does it; nothing asked for it.
 
-Each gap must cite **a ticket or description line** and a **`file:line`** (or
-"absent" for a missing piece). A gap that can't cite both is dropped.
+Each gap must cite **a ticket line, a ticket comment (with its date) or a
+description line** and a **`file:line`** (or "absent" for a missing piece). A
+gap that can't cite both is dropped.
 
 ## Step 7 — Merge findings
 
@@ -154,7 +167,21 @@ Add a diagram only when it explains something the diff makes hard to see:
 - a changed state machine → state diagram.
 
 None for small or mechanical changes. Use Mermaid. Every node must name a real
-module, table, or state from the diff. Quote every node label (`id["text"]`):
+module, table, or state from the diff.
+
+- **Before/after:** a diagram of a change to **existing** code also gets a
+  `before` source (the flow as it was) next to `mermaid` (the flow now); the
+  page shows them side by side as "Before" and "After". A new flow has no
+  `before`.
+- **Say what each function does, and how:** a node that names a function
+  says in its label or in `explains` what it does and how (e.g. "regex on
+  printed text", "one LLM call per 5-page chunk"), not just its name. Make
+  clear which steps are deterministic, which are LLM calls, and which gates
+  decide.
+- **Conditional prompt rules:** when a changed prompt rule is conditional
+  ("X only if Y"), add a decision-flow diagram of the rule.
+
+ Quote every node label (`id["text"]`):
 unquoted brackets, parentheses or `;` inside a label are a Mermaid syntax
 error and the whole diagram shows as a bomb. Keep labels to a few words; the
 explanation goes in the diagram's `explains` text. The renderer warns on
@@ -185,9 +212,13 @@ text fields are plain text, no Markdown):
          "base_sha", "head_sha", "review_guide" | null, "transcript_saved": bool},
   "links": {"project_url": "https://<host>/<group>/<project>", "head_sha"},
   "verdict": {"summary": "2–3 sentences", "before_merge": ["..."], "decide_now": ["..."]},
+  "overview": {"kind": "bug|new_feature|po_followup|other", "before": "...",
+               "why": [{"source": "ticket|comment", "date": "YYYY-MM-DD" | null, "quote": "..."}],
+               "how": "2–5 sentences",
+               "prompt_rules": [{"rule": "...", "change": "added|changed|removed", "aims_to": "..."}]},
   "intent": {"text": "step 3", "gaps": [{"kind": "missing|unstated", "cite": "...", "file": FileRef | null}]},
   "change_map": [{"group", "risk": "must_read|careful|skim", "why", "files": [FileRef]}],
-  "diagrams": [{"title", "explains", "mermaid"}],
+  "diagrams": [{"title", "explains", "mermaid", "before"?}],
   "extra_sections": [{"id", "title", "html", "after"?: "<section id>"}],
   "findings": [{"id", "source": "code-review|standards|intent", "severity": "blocker|major|minor|nit|praise",
                 "title", "file": FileRef, "summary", "failure_or_rule", "draft_comment": "",
@@ -209,20 +240,30 @@ Rules for filling it:
 - `verdict.summary` first: the recommendation and why, in prose. `before_merge`
   lists what must change; `decide_now` what is cheap now and expensive later.
   Both may be empty.
+- `overview` answers "what problem, why, how" so the reviewer needs no
+  clarifying questions. `kind` is the step-3 class. `before` is the problem
+  as reported, with one concrete wrong output when the ticket gives one (e.g.
+  "seven persons merged into one"). `why` quotes the ticket, or for
+  `po_followup` the PO comments this MR answers, each with its date (`null`
+  for the ticket text). With no ticket, `why` is `[]` and `not_checked` says
+  so. `how` is the approach in 2–5 sentences. `prompt_rules` only when a
+  prompt file changed: one entry per added, changed or removed rule, with
+  what it aims to achieve. Older `review.json` files without `overview` still
+  render.
 - `change_map` is step 4, in reading order. `findings` is the ranked list of
   step 7, with `draft_comment` empty, `decision` and `reason` `null` until step
   10. `tests.findings` are the ids of the test-rule findings; `tests.uncovered`
   the behaviours no test covers (from the intent and the change map).
 - `not_checked` always contains security, runtime performance, UX and
   business correctness, plus everything a step skipped or could not do.
-- `diagrams` holds step 8; leave it empty when there is none (the page then
+- `diagrams` holds step 8 (`before` only for a change to existing code); leave it empty when there is none (the page then
   loads nothing from the network).
 - `extra_sections` is for MR-specific tables rendered as HTML, e.g. an "ADR
   decisions" table when the diff touches `docs/adr/`. Omit otherwise.
 - `method` is one paragraph on what ran and what it cost; optional.
 
-The page the renderer produces has, in order: header · Verdict · Intent &
-reading order (intent, gaps, one collapsed group per change-map entry) ·
+The page the renderer produces has, in order: header · Verdict · Overview
+(kind, before, why, how, prompt rules) · Intent & reading order (intent, gaps, one collapsed group per change-map entry) ·
 Diagrams · extra sections · Findings (filter by severity, source and text;
 copyable draft comment and decision per finding) · Draft comments (once a
 finding is accepted or edited) · Tests · Not checked by AI · Method. Sections

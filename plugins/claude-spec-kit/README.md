@@ -159,17 +159,20 @@ authenticated. It:
 1. reads the MR with `glab` and checks it out in a separate `git worktree`
    (your current branch is never touched);
 2. takes the intent from the Jira ticket (key found in the MR title or branch,
-   read-only via the Atlassian MCP) and the MR description;
+   read-only via the Atlassian MCP, including its comments) and the MR
+   description, and classifies the change (bug, new feature, PO follow-up,
+   other);
 3. builds a change map with a reading order, tagging each group 🔴 must read,
    🟡 careful or 🟢 skim;
 4. runs `/code-review` on the range (never with `--comment` or `--fix`) and
    `standards-reviewer` with your coding standard, test rules and review guide,
    in parallel, and checks the intent against what the diff does;
 5. writes the review as `review.json` and renders it to `review.html`
-   (`hooks/review_render.py`): verdict first, intent and a collapsible reading
+   (`hooks/review_render.py`): verdict first, then an overview (the problem
+   before, why with dated quotes, how, changed prompt rules), intent and a collapsible reading
    order, every `file:line` linked into the MR on GitLab, a sticky section nav,
    findings filterable by severity and source with copyable draft comments,
-   diagrams where they help, a test assessment and a **not checked by AI** list
+   diagrams where they help (Before/After side by side for changed code), a test assessment and a **not checked by AI** list
    (security, performance, UX and business correctness always appear there);
 6. walks you through each finding (accept / reject / edit). Accepted findings
    become draft comments for you to copy and post yourself.
