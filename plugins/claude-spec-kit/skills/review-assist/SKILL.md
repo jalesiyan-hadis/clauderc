@@ -153,10 +153,32 @@ gap that can't cite both is dropped.
    If parsing fails, keep its output as-is under its own heading in the HTML
    and say so.
 2. Parse `SMELL:` lines from `standards-reviewer`.
-3. Deduplicate by `file:line`, rank by severity (correctness failures and
+3. **Normalise lines:** every `file:line` is the real line number in the file
+   at the MR head (look it up in the worktree), never a diff-relative or hunk
+   offset.
+4. Deduplicate by `file:line`, rank by severity (correctness failures and
    `[standard]` first, then intent gaps, then `[baseline]`, then
    `[judgement]`), and keep each finding's **source tag** (`code-review` /
    `standards` / `intent`) and its failure scenario or rule id.
+5. **Verify**, in the background. Split the candidates into batches of at most
+   8 and spawn one `finding-verifier` agent per batch, all in one message,
+   each with `FINDINGS` (the batch as JSON: id, source, severity, file:line,
+   summary, failure_or_rule), the worktree path, `RANGE`, and
+   `SCRATCH` = `<RETRO>/scratch/` (create it; never inside the worktree).
+   Model: as for `standards-reviewer` in step 5. Do step 8 and draft the
+   Overview while they run. Note their time and token cost for `method`.
+6. Apply the `VERIFY:` lines:
+   - `disproved` → drop the finding; its id and one-line reason go to
+     `method` ("Dropped n disproved findings: …");
+   - otherwise set `verified` to the verdict, take the verifier's severity and
+     `file:line`, and add its evidence to `failure_or_rule`.
+   A batch that fails or returns no line for a finding leaves it
+   `hypothesis`; say so under `not_checked`.
+7. **Group:** `group: "shown"` when `verified` is `reproduced` or `traced` AND
+   the severity is blocker or major, or minor with a concrete failure
+   scenario. Everything else, every `hypothesis` included, is
+   `group: "also_noticed"`: one collapsed block on the page, never walked
+   through.
 
 ## Step 8 — Diagrams, only where they help
 
@@ -222,7 +244,8 @@ text fields are plain text, no Markdown):
   "extra_sections": [{"id", "title", "html", "after"?: "<section id>"}],
   "findings": [{"id", "source": "code-review|standards|intent", "severity": "blocker|major|minor|nit|praise",
                 "title", "file": FileRef, "summary", "failure_or_rule", "draft_comment": "",
-                "decision": null, "reason": null}],
+                "decision": null, "reason": null,
+                "verified": "reproduced|traced|hypothesis", "group": "shown|also_noticed"}],
   "tests": {"findings": ["<finding id>"], "uncovered": ["..."]},
   "not_checked": ["..."],
   "method": "..."
@@ -260,19 +283,24 @@ Rules for filling it:
   loads nothing from the network).
 - `extra_sections` is for MR-specific tables rendered as HTML, e.g. an "ADR
   decisions" table when the diff touches `docs/adr/`. Omit otherwise.
-- `method` is one paragraph on what ran and what it cost; optional.
+- `verified` and `group` come from step 7; findings without them render as
+  shown, unbadged (older files).
+- `method` is one paragraph on what ran and what it cost, including the
+  verifier's time and tokens and the disproved findings dropped in step 7.
 
 The page the renderer produces has, in order: header · Verdict · Overview
 (kind, before, why, how, prompt rules) · Intent & reading order (intent, gaps, one collapsed group per change-map entry) ·
 Diagrams · extra sections · Findings (filter by severity, source and text;
-copyable draft comment and decision per finding) · Draft comments (once a
+verified badge, copyable draft comment and decision per finding; also-noticed
+findings in one collapsed block) · Draft comments (once a
 finding is accepted or edited) · Tests · Not checked by AI · Method. Sections
 without content are left out, together with their link in the sticky nav.
 
 ## Step 10 — Walk through with the developer
 
-Go through the findings in ranked order, one at a time (batch 🟢-level or
-`[judgement]` ones if there are many). For each, the developer chooses:
+Go through the **shown** findings in ranked order, one at a time; batch
+🟢-level or `[judgement]` ones if there are many. Never walk through the
+also-noticed ones unless the developer asks. For each, the developer chooses:
 
 - **accept** → `decision: "accept"` and a **draft comment** in
   `draft_comment`: the comment text, written for a human reviewer to post

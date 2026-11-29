@@ -1,5 +1,6 @@
 """Tests for hooks/review_render.py — one per acceptance criterion of
-`review-assist-report-features.md` and `review-assist-1-overview.md`.
+`review-assist-report-features.md`, `review-assist-1-overview.md` and
+`review-assist-2-verified-findings.md`.
 
 Run from the plugin dir:
     python3 -m unittest discover -s hooks/tests
@@ -335,6 +336,74 @@ class BeforeAfterDiagrams(unittest.TestCase):
         warnings = rr.mermaid_warnings(d)
         self.assertEqual(len(warnings), 1)
         self.assertIn("node 'code'", warnings[0])
+
+
+
+def flist_slice(page: str) -> str:
+    start = page.index('<div id="flist">')
+    return page[start:page.index("<h2", start)]
+
+
+def also_slice(page: str) -> str:
+    flist = flist_slice(page)
+    return flist[flist.index('<details class="also">'):]
+
+
+def summary_of(page: str, fid: str) -> str:
+    start = page.index(f'id="f-{fid}"')
+    return page[start:page.index("</summary>", start)]
+
+
+class VerifiedFindings(unittest.TestCase):
+    def three(self):
+        return [finding("F1", severity="major", verified="reproduced"),
+                finding("F2", severity="minor", verified="traced"),
+                finding("F3", severity="nit", group="also_noticed")]
+
+    def test_shown_findings_carry_verified_badges(self):
+        page = rr.render(review(findings=self.three()))
+        self.assertIn('<span class="pill vb">reproduced</span>', summary_of(page, "F1"))
+        self.assertIn('<span class="pill vb">traced</span>', summary_of(page, "F2"))
+
+    def test_also_noticed_finding_only_inside_closed_also_block(self):
+        page = rr.render(review(findings=self.three()))
+        self.assertEqual(page.count('id="f-F3"'), 1)
+        also = also_slice(page)
+        self.assertIn('id="f-F3"', also)
+        self.assertNotIn('id="f-F1"', also)
+        self.assertNotIn('id="f-F2"', also)
+        self.assertTrue(also.startswith('<details class="also"><summary>Also noticed (1)</summary>'))
+
+    def test_counter_counts_findings_in_both_groups(self):
+        shown = [finding(f"S{i}", verified="traced") for i in range(2)]
+        also = [finding(f"A{i}", severity="nit", group="also_noticed") for i in range(9)]
+        page = rr.render(review(findings=shown + also))
+        self.assertEqual(flist_slice(page).count('<details class="finding"'), 11)
+        self.assertIn('id="count">11 findings<', page)
+        self.assertIn("nit", options_of(page, "sevf"))
+        self.assertIn("'#flist .finding'", page)
+        self.assertIn('<details class="also">', flist_slice(page))
+
+    def test_no_also_block_without_also_noticed_findings(self):
+        page = rr.render(review(findings=self.three()[:2]))
+        self.assertNotIn('class="also"', page)
+        self.assertNotIn("Also noticed", page)
+
+    def test_finding_without_verified_or_group_is_shown_without_badge(self):
+        page = rr.render(review(findings=[finding()]))
+        self.assertIn('id="f-F1"', page)
+        self.assertNotIn('class="pill vb"', page)
+        self.assertNotIn('class="also"', page)
+
+    def test_hypothesis_badge_on_shown_finding(self):
+        page = rr.render(review(findings=[finding(verified="hypothesis", group="shown")]))
+        self.assertIn('<span class="pill vb">hypothesis</span>', summary_of(page, "F1"))
+        self.assertNotIn('class="also"', page)
+
+    def test_unknown_group_is_treated_as_shown(self):
+        page = rr.render(review(findings=[finding(group="something_else")]))
+        self.assertIn('id="f-F1"', page)
+        self.assertNotIn('class="also"', page)
 
 
 if __name__ == "__main__":

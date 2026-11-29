@@ -13,7 +13,8 @@ between reviews:
     is in the diff, blob at the head SHA otherwise, plain text without links);
   * a sticky section nav with one link per section that exists;
   * findings filterable by severity, source and text, with a counter, an
-    "Expand all" button, a copyable draft comment and a decision slot each;
+    "Expand all" button, a verified badge, a copyable draft comment and a
+    decision slot each; also-noticed findings sit in one collapsed block;
   * Mermaid diagrams, Before/After side by side when a diagram has `before`,
     loading the library only when a diagram exists.
 
@@ -40,7 +41,9 @@ Shape of `review.json` (FileRef = {"path", "line"?, "old_line"?, "in_diff"}):
   diagrams:  [{title, explains, mermaid, before?}] optional
   extra_sections: [{id, title, html, after?}]   optional, pre-rendered HTML
   findings:  [{id, source, severity, title, file: FileRef, summary,
-              failure_or_rule, draft_comment, decision, reason}]
+              failure_or_rule, draft_comment, decision, reason,
+              verified?: reproduced|traced|hypothesis,
+              group?: shown|also_noticed}]   also_noticed → one collapsed block
   tests:     {findings: [id..], uncovered: [..]} optional
   not_checked: [..]
   method:    "..."                               optional
@@ -286,6 +289,7 @@ def _finding(f: dict, links: Optional[dict]) -> str:
     sev = str(f.get("severity") or "unrated")
     src = str(f.get("source") or "unknown")
     ref = file_link(f.get("file"), links)
+    badge = f'<span class="pill vb">{esc(f.get("verified"))}</span>' if f.get("verified") else ""
     decision = f.get("decision")
     if decision in DECISION_LABEL:
         reason = f" — {esc(f.get('reason'))}" if f.get("reason") else ""
@@ -304,7 +308,7 @@ def _finding(f: dict, links: Optional[dict]) -> str:
         )
     return (
         f'<details class="finding" id="f-{fid}" data-sev="{esc(sev)}" data-source="{esc(src)}">'
-        f'<summary><span class="pill sev-{esc(sev)}">{esc(sev)}</span><span class="tag">{esc(src)}</span>'
+        f'<summary><span class="pill sev-{esc(sev)}">{esc(sev)}</span><span class="tag">{esc(src)}</span>{badge}'
         f'<span class="ftitle">{esc(f.get("title"))}</span><span class="fref">{ref}</span></summary>'
         '<div class="fbody">'
         f'<p><b>What</b> {esc(f.get("summary"))}</p>'
@@ -325,7 +329,16 @@ def _findings(findings: list, links: Optional[dict]) -> str:
         + f'<span class="muted" id="count">{len(findings)} findings</span>'
         + "</div>"
     )
-    body = "\n".join(_finding(f, links) for f in findings) or '<p class="muted">No findings.</p>'
+    also = [f for f in findings if f.get("group") == "also_noticed"]
+    shown = [f for f in findings if f.get("group") != "also_noticed"]
+    body = "\n".join(_finding(f, links) for f in shown)
+    if also:
+        body += (
+            f'\n<details class="also"><summary>Also noticed ({len(also)})</summary>\n'
+            + "\n".join(_finding(f, links) for f in also)
+            + "\n</details>"
+        )
+    body = body.strip() or '<p class="muted">No findings.</p>'
     return bar + '\n<div id="flist">\n' + body + "\n</div>"
 
 
@@ -495,6 +508,10 @@ details summary:focus-visible { outline:2px solid var(--accent); outline-offset:
 .fbody p { max-width:none; }
 .ftitle { font-weight:500; flex:1 1 300px; min-width:0; }
 .fref, .ref { font-family:var(--mono); font-size:0.8em; }
+.vb { color:var(--info); }
+details.also { background:var(--bg); }
+details.also > summary { color:var(--muted); }
+details.also > .finding { margin:0 8px 6px; }
 .decision { font-size:0.93em; border-left:3px solid var(--line); padding:4px 10px; }
 .d-accept, .d-edit { border-color:var(--ok); } .d-reject { border-color:var(--muted); }
 .draft { border:1px dashed var(--line); margin:10px 0; }
