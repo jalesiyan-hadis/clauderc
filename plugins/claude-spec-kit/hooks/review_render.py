@@ -38,7 +38,7 @@ Shape of `review.json` (FileRef = {"path", "line"?, "old_line"?, "in_diff"}):
               new_issues: [..], side_effects: [..]}]}]
                                                  optional; appended in order,
                                                  rendered latest first
-  overview:  {kind: prompt_bug|new_extraction|po_followup|other, before,
+  overview:  {kind: bug|new_feature|po_followup|other, before,
               why: [{source: ticket|comment, date|null, quote}], how,
               prompt_rules?: [{rule, change: added|changed|removed, aims_to}]}
                                                  optional
@@ -83,8 +83,8 @@ THREAD_STATUS = {
     "not_addressed": ("not addressed", "bad"),
 }
 KIND_LABEL = {
-    "prompt_bug": "Prompt bug",
-    "new_extraction": "New extraction",
+    "bug": "Bug",
+    "new_feature": "New feature",
     "po_followup": "PO follow-up",
     "other": "Other",
 }

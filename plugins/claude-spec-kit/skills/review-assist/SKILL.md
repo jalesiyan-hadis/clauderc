@@ -91,8 +91,10 @@ not apply to the review itself.
    reachable → say so and add "Jira comments not read" to `not_checked`.
 3. **Classify** the change (your judgement from the ticket, its comments and
    the MR; no config):
-   - `prompt_bug` — an extraction bug caused by a prompt rule;
-   - `new_extraction` — the first MR for a new field or document;
+   - `bug` — a fix for wrong behaviour (e.g. an extraction bug caused by a
+     prompt rule);
+   - `new_feature` — the first MR for new functionality (not necessarily a
+     new extraction: also a new field, document, option or capability);
    - `po_followup` — a later MR on the same ticket answering PO comments;
    - `other` — anything else.
 4. Write **2–3 sentences of intent**: high-level and easy to understand for
@@ -243,7 +245,7 @@ text fields are plain text, no Markdown):
          "base_sha", "head_sha", "review_guide" | null, "transcript_saved": bool},
   "links": {"project_url": "https://<host>/<group>/<project>", "head_sha"},
   "verdict": {"summary": "2–3 sentences", "before_merge": ["..."], "decide_now": ["..."]},
-  "overview": {"kind": "prompt_bug|new_extraction|po_followup|other", "before": "...",
+  "overview": {"kind": "bug|new_feature|po_followup|other", "before": "...",
                "why": [{"source": "ticket|comment", "date": "YYYY-MM-DD" | null, "quote": "..."}],
                "how": "2–5 sentences",
                "prompt_rules": [{"rule": "...", "change": "added|changed|removed", "aims_to": "..."}]},

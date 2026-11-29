@@ -1,9 +1,6 @@
 __pycache__/
 *.pyc
 .DS_Store
-.claude/settings.local.json
-.claude/spec/
-.claude/spec-workflow.json
-.claude/.spec-loop/
+.claude/
 _planning/
 _backup/
